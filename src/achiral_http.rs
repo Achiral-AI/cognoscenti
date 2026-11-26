@@ -1092,6 +1092,38 @@ fn ingest_headers(event: &StreamEvent) -> Vec<(&'static str, String)> {
     vec![("Idempotency-Key", format!("cognoscenti-{}", event.id))]
 }
 
+/// How much of `interval` is still to wait since `last`, so requests stay
+/// under the environment's requests-per-minute limit
+/// (`COGNOSCENTI_ACHIRAL_REQUEST_INTERVAL_MS`; 0, the default, never waits).
+fn throttle_wait(
+    last: Option<std::time::Instant>,
+    now: std::time::Instant,
+    interval: std::time::Duration,
+) -> std::time::Duration {
+    match last {
+        Some(last) => interval.saturating_sub(now.saturating_duration_since(last)),
+        None => std::time::Duration::ZERO,
+    }
+}
+
+fn throttle_requests() {
+    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    let interval = std::env::var("COGNOSCENTI_ACHIRAL_REQUEST_INTERVAL_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .map(std::time::Duration::from_millis)
+        .unwrap_or_default();
+    if interval.is_zero() {
+        return;
+    }
+    let mut last = LAST.lock().unwrap();
+    let wait = throttle_wait(*last, std::time::Instant::now(), interval);
+    if !wait.is_zero() {
+        std::thread::sleep(wait);
+    }
+    *last = Some(std::time::Instant::now());
+}
+
 fn run_json_post(
     policy: &RetryPolicy,
     url: &str,
@@ -1101,7 +1133,10 @@ fn run_json_post(
 ) -> Result<Value> {
     retry_loop(
         policy,
-        || post_raw(url, api_key, extra_headers, payload),
+        || {
+            throttle_requests();
+            post_raw(url, api_key, extra_headers, payload)
+        },
         |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
         rand::random::<f64>,
     )
@@ -2594,6 +2629,26 @@ mod tests {
         assert!(!use_feedback_enabled(Some("0")));
         assert!(!use_feedback_enabled(Some("")));
         assert!(!use_feedback_enabled(None));
+    }
+
+    #[test]
+    fn throttle_waits_only_the_part_of_the_interval_not_yet_elapsed() {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let interval = Duration::from_millis(150);
+        assert_eq!(throttle_wait(None, start, interval), Duration::ZERO);
+        assert_eq!(
+            throttle_wait(Some(start), start + Duration::from_millis(40), interval),
+            Duration::from_millis(110)
+        );
+        assert_eq!(
+            throttle_wait(Some(start), start + Duration::from_millis(400), interval),
+            Duration::ZERO
+        );
+        assert_eq!(
+            throttle_wait(Some(start), start, Duration::ZERO),
+            Duration::ZERO
+        );
     }
 
     // --- includeOrganization switch, against a mock server ---
