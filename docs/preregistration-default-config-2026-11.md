@@ -104,3 +104,20 @@ sha256, stream hash, keys file name (never its contents), start and end times.
    result was produced or read. The arm ran beside a P1 arm and an A2 run on the
    same host. It is to be rerun alone on a fresh container and fresh
    organizations; the rerun is the arm reported.
+
+2. 2026-11-26. Second attempt (container `bench-api-dflt2`, organizations
+   `dflt2-1` to `dflt2-5`, started 18:52:03Z, alone on the host after A2's `b2` run
+   and, from 18:57Z to 19:19Z, beside A2's cycles run) aborted at about 21:46Z
+   during replicate 1 with exit 101: `settle()` reported 1 event not confirmed
+   written within 600000 ms. Replicate 0 completed (printed to `dflt2.out`:
+   mean recall@3 0.9057, 490/541 questions fully recalled, 0/141 trials with a
+   leak). It is not scored: the registration requires 5 replicates and the
+   results file was not written. `bench-api-dflt2` had `RestartCount` 0
+   throughout. Cause, from the host logs: `development-api-2`, which holds the
+   leader lock and runs the organization-event write job, runs `node --watch`
+   on the main `achiral.ai` checkout. Source files in that checkout were edited
+   at about 21:35Z (waitlist files); its worker restarted at 21:36:17Z and the
+   lock moved to `bench-api-dflt2` at 21:37:05Z. The write job was interrupted
+   during replicate 1. This is the same mechanism as P2 attempt 1 (settle, 5
+   events unconfirmed, cause unknown at the time). It is to be rerun on a
+   fresh container and fresh organizations with the main checkout left alone.
