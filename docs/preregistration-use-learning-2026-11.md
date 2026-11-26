@@ -120,3 +120,61 @@ the automatic reinforcement of `recall`.
   Stated limit: the explicit reinforce route does not increment `qualifiedUses` or
   `qualifiedTrials`. This does not affect any registered arm, because `utilityWeight` defaults to 0
   (`services/memory/RetrievalParams.js`) and no arm sets it, so U_i never enters ranking.
+
+## Results: report seed 4242, run 2026-11-26
+
+Stream sha256 `81fd8328…e7ab`, 585 questions (pop 300, rare-d 150, rare-c 30, change 90, tail 15), top-k 1,
+5 replicates, seed 0, 2 s settle, 10 min confirm budget, fresh orgs per arm (`rerank`, noise 0, no agents),
+Cognoscenti binary `f926f1e`, achiral.ai `c81b4881` in container `bench-api-ta` (started 2026-11-25T20:34:22Z),
+serving commit unchanged after each run. Arms ran one after another: `off` 08:18-10:12Z, `shipped`
+10:12-12:05Z, `shipped-nofb` 12:05-13:59Z, `b2` (rerun) ending 18:49Z; the local `bm25` and `usecount` ran at
+08:18Z. Recall is recall@1. Intervals are 95% bootstrap intervals over the 585 questions; paired
+comparisons use replicate 0. Flip rate 0/585 in every arm (95% upper bound 0.5% by 3/n); no leak in any
+trial (no private scope in this stream).
+
+| Arm | Overall | pop (n=300) | change (90) | rare-d (150) | rare-c (30) | tail (15) |
+|---|---|---|---|---|---|---|
+| `off` | 0.930 (0.908-0.950) | 0.953 | 0.844 | 0.973 | 0.767 | 0.867 |
+| `shipped` | 0.920 (0.896-0.940) | 0.957 | 0.833 | 0.980 | 0.533 | 0.867 |
+| `shipped-nofb` | 0.915 (0.891-0.937) | 0.953 | 0.833 | 0.967 | 0.533 | 0.867 |
+| `b2` (range 1.0) | 0.921 (0.899-0.944) | 0.987 | 0.833 | 0.980 | 0.267 | 0.867 |
+| `bm25` | 0.812 (0.779-0.844) | 0.783 | 0.500 | 1.000 | 1.000 | 1.000 |
+| `usecount` | 0.923 (0.901-0.944) | 1.000 | 0.500 | 1.000 | 1.000 | 1.000 |
+
+By use bin on `pop` (use 0 / 1-2 / 3-6 / 7+; n 30 / 59 / 61 / 150): `off` 1.000 / 0.864 / 0.918 / 0.993;
+`shipped` 1.000 / 0.881 / 0.918 / 0.993; `b2` 1.000 / 0.949 / 0.984 / 1.000; `usecount` 1.000 in every bin;
+`bm25` 1.000 / 0.881 / 0.754 / 0.713.
+
+Decision rule applied as registered. The primary comparison (`pop`, highest bin, n=150 ≥ 30, `shipped`
+against `off`) shows no gain (0.993 against 0.993): **no claim that recall improves with use** is made for
+`shipped`, `shipped-nofb` or `b2`, against `off` or against `usecount`. Harms: `shipped`, `shipped-nofb`
+and `b2` each **lose on `rare-c`** against `off` (paired 95% interval entirely below zero; 0.533, 0.533,
+0.267 against 0.767, n=30) and against `usecount`. So the registered statement is: no improvement with
+use, and a loss on the rare-after-popular case. `b2` is higher than `off` on `pop` overall (0.987 against
+0.953) but that is not the registered primary comparison and its highest-bin difference (1.000 against
+0.993) is not significant. Against `usecount` overall the Achiral arms differ by −0.009 to +0.007 with
+intervals spanning zero (`off` +0.007, −0.021 to +0.034; exact McNemar p 0.71 for `off`, 0.90 for `shipped`,
+0.64 for `shipped-nofb`, 1.00 for `b2`): no clear difference. Against `bm25` all four Achiral arms are ahead
+(McNemar p < 0.0001). `shipped` against `shipped-nofb`, the effect of explicit feedback on top of recall's
+own reinforcement, is 0.920 against 0.915 (not tested separately; the intervals overlap fully).
+
+Limits. One stream, org scope, 5 replicates that did not differ (a deterministic run at noise 0, so the
+replicates add no variance to the intervals; the intervals come from questions). `shipped-nofb` is "no
+explicit reinforce call", not "no reinforcement". The explicit reinforce route does not increment
+`qualifiedUses` or `qualifiedTrials`; no registered arm sets `utilityWeight` (default 0), so this did not
+affect any arm. The per-arm "commit" shown in the report manifest is the Cognoscenti checkout's HEAD when
+each arm started (`9d453d5` for the first four runs, `512eb7d` for `b2`, which started after the merge of
+the adapter branch); every arm ran the same binary `f926f1e`. Candidate writes ran in whichever
+container held the deployment's job scheduler (see below), so the write path is not guaranteed to be the
+serving commit's code.
+
+Deviations in the run. The `b2` arm was run three times. First attempt: replicates 0-2 finished, then a
+MongoDB outage (about 15:50Z; slow health checks, `MongoServerSelectionError` on `db:27017`) restarted
+the API worker inside `bench-api-ta` at 15:52Z (the container was not restarted), a `reinforce` call took
+60 s and returned 404 after "Reinforcement lock lease lost", and the arm was voided under the
+one-restart rule; the files are in `ul/b2-voided/` and are not used. Second attempt: the same outage left
+no container running the `write memory candidates` job (the scheduler lock sat on a stopped-then-removed
+bench container), 130 events stayed unconfirmed for 10 min and the run died at once (`ul/b2-voided2/`).
+Third attempt, after the lock moved to `development-api-2` (16:27Z) and the job ticked again: the
+reported `b2` result, on fresh orgs `ct-ta-ul-b2g-1` to `-5`, container uptime unbroken, no worker
+restart during it. No arm was repeated because of its result.

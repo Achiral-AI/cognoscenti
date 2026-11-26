@@ -422,3 +422,39 @@ confirmed written within 120000ms`). Cause: host overload. A concurrent cargo te
     registered cohort), so this cohort separates the interleave and build from `activationRangeWeight`.
     Reported beside deviations 23 and the registered cohorts, never pooled. No achiral.ai source is edited
     while it runs.
+25. **A2 flag-on registered rerun, run 2026-11-25 to 2026-11-26 (result note).** One cohort,
+    `registered a2 includeOrganization range=0.25`: the registered dataset (sha256 `2fc8d6c2…93e2`,
+    544 kept questions, `--skip-user-scope`, top-k 3, seed 0), 5 replicates, header
+    `{"activationRangeWeight":0.25}`, `COGNOSCENTI_ACHIRAL_INCLUDE_ORGANIZATION=1` (an agent's question is one
+    request carrying `includeOrganization: true`; the server merges, agent first), 15 s settle, 10 min confirm
+    budget, no retrieval-mode header. Adapter: Cognoscenti `f926f1e` (the flag ported onto `1dd2c43`; 421 unit
+    and 5 integration tests pass; merged to `main` as `512eb7d`). Server: achiral.ai `c81b4881`
+    (`origin/feat/benchmarks`), detached clean worktree, container `bench-api-ta` (127.0.0.1:7093), no
+    `--watch`, started 2026-11-25T20:34:22Z, container `RestartCount` 0 throughout, serving commit unchanged
+    before and after. Orgs: `ct-ta-a2b-1` to `-4` and `ct-ta-a2c-1` (replicate 3), `ct-ta-a2b-5`, `rerank`,
+    noise 0, the four memory agents, organization-wide tokens.
+    Result (replicate 0, n=544): recall@3 0.7960 (95% CI 0.7610-0.8290); replicate means 0.7960, 0.7960,
+    0.7960, 0.7941, 0.7978; leaks 0/141 trials (`scope` 0/71 and `agent` 0/70, 95% upper bounds 4.2% and 4.3%
+    by 3/n); flip rate 2/544 (0.0037, 95% CI 0.0000-0.0092); mean tokens injected 29.14 (28.61-29.66).
+    By category: paraphrase 0.971 (n=70), rephrase 0.771 (70), scope 1.000 (71), individual 0.486
+    (0.314-0.657, n=35), retrieve 0.843 (70), stable 0.914 (70), agent 0.314 (70, zero by API design, item 3),
+    owner 1.000 (n=18), supersede 0.857 (70). Beside it, deviation 23 (`registered b2 range=0.25`, the same
+    stream, no flag) scored 0.7353 (0.6985-0.7721); its `individual` was 0.029 (0.000-0.086) and `owner`
+    0.056 (0.000-0.167); every other category matches to the third decimal.
+    What this does not show: the two runs also differ in build (`15db2d24` against `c81b4881`, which adds the
+    private-memory fixes merged as `0250eebb`: agent notes take event time and supersession) and in adapter,
+    and no flag-off run on `c81b4881` exists. The change is confined to `individual` and `owner`, whose gold
+    notes are agent-scoped, so it cannot be attributed to `includeOrganization` rather than the build. No
+    paired test was run. `agent` stays at 0.314. `individual` and `owner` have 35 and 18 questions, so their
+    intervals are wide. User-scope trials (316) were not run (Plan 41).
+    Deviations in the run, all recorded: (a) the dev API environment lacks
+    `HEADLESS_AGENT_ALLOW_ORG_WIDE_TOKENS=true`, without which an organization-wide token is refused with
+    `agent_token_not_allowed`; the first launch died 4 minutes in on that (`a2reg/aborted-1/`), the container was
+    recreated with that one variable added and fresh orgs were provisioned; (b) replicate 3 aborted at
+    2026-11-26T04:58Z (`settle()`: one event unconfirmed after 10 min) during a stall of the shared MongoDB
+    (slow health checks, connection lost, new leader election, 04:49-04:51Z); replicates 0-2 were kept and
+    replicates 3 and 4 were run with `--resume` on a fresh org for replicate 3, same container and serving
+    commit; (c) the candidate-writing job (`write memory candidates`, one unscoped queue for the whole
+    deployment, `jobs/ingestionSourceJobs.js`) runs in whichever container holds the Agenda scheduler, so
+    event writes in this run were not guaranteed to execute the code of `c81b4881`; the retrieval path did. A
+    wall-clock figure for the run is not given because it spans the stall and the resume.
