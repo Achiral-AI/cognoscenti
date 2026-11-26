@@ -113,6 +113,16 @@ sha256, stream hash, keys file name (never its contents), start and end times.
    rerun from scratch on five fresh organizations (`pm-p2b-1` to `pm-p2b-5`, started
    22:49:03Z) on the same container, with the same settings. Only the rerun is
    reported. If it fails the same way, that is reported as a P2 failure.
+2. 2026-11-26. First P1 attempt (organizations `pm-p1-1` to `pm-p1-5`, started
+   13:53:10Z) aborted at about 15:57Z with no replicate complete: the host MongoDB
+   stopped answering at about 15:51Z, the API worker in `bench-api-pm` exited
+   (code 1) and was respawned, and `settle()` reported 1 event not confirmed
+   written within 600000 ms (exit 101). The container itself did not restart, but
+   a worker restart voids an arm. No P1 result was produced or read. The arm
+   shared the host with two other arms and an A2 run when it died; whether that
+   load caused the database stall is not established. P1 is to be rerun alone on
+   fresh organizations.
+
 
 ## Result: arm P0 (control), 2026-11-25
 
