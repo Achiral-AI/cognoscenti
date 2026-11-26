@@ -459,3 +459,24 @@ confirmed written within 120000ms`). Cause: host overload. A concurrent cargo te
     deployment, `jobs/ingestionSourceJobs.js`) runs in whichever container holds the Agenda scheduler, so
     event writes in this run were not guaranteed to execute the code of `c81b4881`; the retrieval path did. A
     wall-clock figure for the run is not given because it spans the stall and the resume.
+26. **Tokens per question over 10, 100 and 1,000 cycles, run 2026-11-26 (result note).** The registered
+    stream (about 2,300 org events per cycle) is infeasible at 1,000 cycles through the write path
+    (deviation 4), so this uses `datasets/multiplayer-mesh/atlas-01` (sha256 `e44eda01…`, 5 events and 3
+    questions, org scope), re-ingested with each event id namespaced by cycle, and is reported as a different
+    stream from the registered one. Harness and method as the local baselines: `--cycles 1000`, top-k 3,
+    seed 0, mean whitespace-separated words injected per question (query plus retrieved memories; read path
+    only, ingestion cost is not measured), the three questions re-asked at each checkpoint. Achiral:
+    Cognoscenti `9724ee8` (adds only `COGNOSCENTI_ACHIRAL_REQUEST_INTERVAL_MS`, set to 200 ms, which spaces
+    requests; no change to what is sent), achiral.ai `c81b4881` in `bench-api-ta`, deployment defaults, one
+    fresh org (`ct-ta-cyc2-1`), 15 s settle, 3 h confirm budget, started 2026-11-26T18:57:49Z, ended
+    19:18:55Z, worker uptime unbroken, serving commit unchanged. Result: **50.7 mean tokens per question at
+    10, 100 and 1,000 cycles** (n = 3 questions per checkpoint, so no interval is defined). Local baselines
+    on the same stream (one run, `cyc-local.results.json`): `bm25` 65.7, `verbatim` 65.7, `recency` 43.7,
+    `full-context` 68.7, `bounded-window` 68.7, each unchanged at all three checkpoints.
+    Limits: three questions and 5 distinct facts repeated, so the curve shows that injected size does not
+    grow when identical facts are re-stored, not what it does under growing diverse history; Achiral
+    recall was not measured here; word counts are not a model tokenizer's tokens. A first launch (Cognoscenti
+    `f926f1e`, org `ct-ta-cyc-1`) died within minutes on `ENVIRONMENT_RATE_LIMIT_EXCEEDED` (the production
+    policy allows 600 requests per minute); the limit was not raised, the throttle above was added and the run
+    repeated on a fresh org (`cycles/aborted-1/`). Candidate writes ran in the container holding the job
+    scheduler (`development-api-2` at the time), as in item 25(c).
