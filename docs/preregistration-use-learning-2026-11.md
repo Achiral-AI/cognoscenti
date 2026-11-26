@@ -173,8 +173,8 @@ MongoDB outage (about 15:50Z; slow health checks, `MongoServerSelectionError` on
 the API worker inside `bench-api-ta` at 15:52Z (the container was not restarted), a `reinforce` call took
 60 s and returned 404 after "Reinforcement lock lease lost", and the arm was voided under the
 one-restart rule; the files are in `ul/b2-voided/` and are not used. Second attempt: the same outage left
-no container running the `write memory candidates` job (the scheduler lock sat on a stopped-then-removed
-bench container), 130 events stayed unconfirmed for 10 min and the run died at once (`ul/b2-voided2/`).
+no container running the `write memory candidates` job (the scheduler lock sat on another bench container,
+which was then stopped), 130 events stayed unconfirmed for 10 min and the run died at once (`ul/b2-voided2/`).
 Third attempt, after the lock moved to `development-api-2` (16:27Z) and the job ticked again: the
 reported `b2` result, on fresh orgs `ct-ta-ul-b2g-1` to `-5`, container uptime unbroken, no worker
 restart during it. No arm was repeated because of its result.

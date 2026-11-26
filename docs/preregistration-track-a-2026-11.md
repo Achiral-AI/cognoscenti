@@ -431,7 +431,8 @@ confirmed written within 120000ms`). Cause: host overload. A concurrent cargo te
     and 5 integration tests pass; merged to `main` as `512eb7d`). Server: achiral.ai `c81b4881`
     (`origin/feat/benchmarks`), detached clean worktree, container `bench-api-ta` (127.0.0.1:7093), no
     `--watch`, started 2026-11-25T20:34:22Z, container `RestartCount` 0 throughout, serving commit unchanged
-    before and after. Orgs: `ct-ta-a2b-1` to `-4` and `ct-ta-a2c-1` (replicate 3), `ct-ta-a2b-5`, `rerank`,
+    before and after. Orgs: `ct-ta-a2b-1` to `-3` (replicates 0-2), `ct-ta-a2c-1` (replicate 3), `ct-ta-a2b-5` (replicate 4;
+    `ct-ta-a2b-4`, used by the aborted replicate 3, is not part of the result), `rerank`,
     noise 0, the four memory agents, organization-wide tokens.
     Result (replicate 0, n=544): recall@3 0.7960 (95% CI 0.7610-0.8290); replicate means 0.7960, 0.7960,
     0.7960, 0.7941, 0.7978; leaks 0/141 trials (`scope` 0/71 and `agent` 0/70, 95% upper bounds 4.2% and 4.3%
