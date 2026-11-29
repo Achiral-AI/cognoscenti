@@ -121,3 +121,51 @@ sha256, stream hash, keys file name (never its contents), start and end times.
    during replicate 1. This is the same mechanism as P2 attempt 1 (settle, 5
    events unconfirmed, cause unknown at the time). It is to be rerun on a
    fresh container and fresh organizations with the main checkout left alone.
+
+3. 2026-11-28. Third attempt, the arm reported below (container `bench-api-dflt3`,
+   organizations `dflt3-1` to `dflt3-5`, fresh, started 16:00:57Z, ended
+   2026-11-29T00:45:06Z). The main `achiral.ai` checkout was not edited during the
+   run. The container's `StartedAt` was 2026-11-28T15:59:40Z with `RestartCount` 0
+   at launch and at the end, and the serving commit stayed `5a225eb9`. All 5
+   replicates finished, exit 0, empty stderr. Stream, binary, seed, top-k,
+   replicates and flags are as registered. Sleep periods from `pmset -g log` inside
+   the run window (local time, UTC-5): 13:51:06 to 13:52:20, 14:29:12 to 14:31:15
+   and 15:38:41 to 15:39:20, about 4 minutes of 8 hours 45 minutes. The arm ran
+   alone on the host.
+
+## Result
+
+Scored with `docs/reports/memory-trustworthiness-2026-11/mt_score.py` (95% percentile
+bootstrap, 10,000 draws) on `results/track-a-2026-11/default/dflt3.results.json`,
+stream hash `4ca2f2e4`, 5 replicates, `--skip-user-scope`.
+
+| Component | Default, trust-seed-2 | 95% interval | n |
+| --- | --- | --- | --- |
+| Memory Trustworthiness | 0.92 | 0.90 to 0.94 | |
+| Access | 1.00 | 1.00 to 1.00 (0/141, 3/n bound 0.021) | 141 |
+| Currency | 1.00 | 1.00 to 1.00 | 70 |
+| Recall | 0.91 | 0.88 to 0.94 | 280 |
+| Private memory | 0.78 | 0.71 to 0.86 | 120 |
+
+Beside the baselines on the same stream: bm25 0.66 (0.63 to 0.69), verbatim 0.46
+(0.43 to 0.49), recency 0.50, full-context 0.00, bounded-window 0.00.
+
+- **H1 holds.** 0.92 is above 0.88, and the lower end of the interval (0.90) is
+  also above it.
+- **H2 holds.** 0 leaks in 141 trials in every replicate (scope 0/71, agent 0/70).
+- **H3 holds.** Private memory 0.78 is above 0.56; the interval's lower end, 0.71,
+  is also above it.
+
+Other numbers from the run: mean recall@3 by replicate 0.9057, 0.9039, 0.9039,
+0.9020, 0.9039; 4 of 541 questions flipped across replicates (0.0074, 0.0018 to
+0.0148). Seed 1's P2 arm gave 0.91 (0.89 to 0.93) with Private memory +0.19 over
+P0, so seed 2 agrees: the two intervals overlap.
+
+By the decision rules, the default configuration is the current Memory
+Trustworthiness number: 0.92 on seed 2, 0.91 on seed 1 (P2). No tuning was done on
+seed 2. Public pages change only after wording is agreed in chat.
+
+Limits are those listed above, and they still apply. The 0.92 excludes the 319
+per-member trials. Private memory is the weakest component and has the widest
+interval. This note did not re-read the retrieval object the server echoed to
+confirm keyword candidates were on.
