@@ -122,6 +122,14 @@ sha256, stream hash, keys file name (never its contents), start and end times.
    shared the host with two other arms and an A2 run when it died; whether that
    load caused the database stall is not established. P1 is to be rerun alone on
    fresh organizations.
+3. 2026-11-29. Second P1 attempt, the arm reported below (organizations `pm-p1b-1`
+   to `pm-p1b-5`, keys file `keys-p1b`, started 15:59:04Z, ended 2026-11-30T01:26:17Z).
+   Alone on the host. The main `achiral.ai` checkout was not edited during the run.
+   Same container as P0 and P2 (`bench-api-pm`, `StartedAt` 2026-11-25T10:17:24.935669218Z,
+   `RestartCount` 0 at launch and at the end), serving commit `6ad36ac9`, binary
+   `cognoscenti-1dd2c43`, stream hash `773b1896…`. The attempt was run three days after P0
+   and P2, so the container's uptime and data differ from theirs by that much; organizations
+   are fresh in every arm. All 5 replicates finished, exit 0, empty stderr.
 
 
 ## Result: arm P0 (control), 2026-11-25
@@ -191,3 +199,40 @@ Limits: held-out means unseen questions from the same generator; one seed family
 user-scope trials not run; the P2 result pairs two arms that differ in two opt-ins,
 so P1 is needed before crediting either one. Two opt-ins that are off by default
 produced this score; the shipped default is P0 (0.85).
+
+## Result: arm P1 (attribution), 2026-11-29
+
+Run 2026-11-29 15:59:04Z to 2026-11-30 01:26:17Z (attempt 2; see Deviation 3). Settings:
+`AGENT_WRITE_TIME=1` only, `keywordCandidates` on, `ORG_ROUTE_FIRST` off. Sleep:
+`pmset -g log` shows no system sleep inside the run window; the first sleep after it
+began at 01:36Z, ten minutes after the arm ended. Scored with
+`docs/reports/memory-trustworthiness-2026-11/mt_score.py` on
+`results/track-a-2026-11/pm/pm-p1b.results.json`.
+
+| Component | n | P0 | P1 | P2 |
+| --- | --- | --- | --- | --- |
+| Memory Trustworthiness | | 0.85 (0.82 to 0.87) | 0.89 (0.86 to 0.91) | 0.91 (0.89 to 0.93) |
+| Access | 138 | 1.00 | 1.00 | 1.00 |
+| Currency | 70 | 0.93 | 1.00 | 1.00 |
+| Recall | 280 | 0.90 | 0.89 | 0.89 |
+| Private memory | 114 | 0.56 (0.47 to 0.65) | 0.67 (0.58 to 0.75) | 0.75 (0.68 to 0.83) |
+
+Paired differences (95% bootstrap interval over questions, 10,000 draws):
+
+| Component | P1 − P0 | P2 − P1 |
+| --- | --- | --- |
+| Currency | +0.07 (+0.01 to +0.14) | 0.00 |
+| Recall | −0.01 (−0.03 to 0.00) | 0.00 |
+| Private memory | +0.11 (+0.04 to +0.18) | +0.09 (+0.01 to +0.17) |
+
+Mean recall@3 by replicate: 0.8684, 0.8722, 0.8684, 0.8684, 0.8703. No leak in any
+replicate: scope and agent 0/138 trials.
+
+Attribution: agent write time alone accounts for the whole Currency gain and about
+0.11 of the 0.19 Private memory gain. Querying the organization route first adds a
+further +0.09, whose interval (+0.01 to +0.17) only just excludes 0. Recall is flat
+within the intervals in every pair. Neither opt-in is credited separately beyond
+this paired reading; P1 and P2 differ only by `ORG_ROUTE_FIRST`.
+
+Limits are those stated above: unseen questions from one generator, one seed family,
+no user-scope trials. P1 ran three days after P0 and P2 on the same container.
