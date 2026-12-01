@@ -1,0 +1,187 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[a4paper,margin=22mm,top=32mm,bottom=26mm,headheight=16mm]{geometry}
+\usepackage{fontspec}
+\setmainfont{Helvetica Neue}
+\usepackage{graphicx,xcolor,booktabs,tabularx,array,fancyhdr,lastpage,titlesec,enumitem,float,microtype,hyperref}
+\definecolor{ink}{HTML}{111827}\definecolor{muted}{HTML}{6B7280}\definecolor{cb}{HTML}{2D6BFF}\definecolor{rule}{HTML}{D1D5DB}\definecolor{panel}{HTML}{F3F6FF}
+\hypersetup{colorlinks=true,urlcolor=cb,linkcolor=ink}
+\color{ink}
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\titleformat{\section}{\Large\bfseries}{}{0pt}{}[{\color{rule}\titlerule}]
+\titleformat{\subsection}{\large\bfseries}{}{0pt}{}
+\titlespacing*{\section}{0pt}{16pt}{8pt}
+\renewcommand{\arraystretch}{1.25}
+\newcolumntype{R}{>{\raggedleft\arraybackslash}X}
+
+\pagestyle{fancy}\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}\renewcommand{\footrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{rule}\leaders\hrule height \headrulewidth\hfill}}
+\renewcommand{\footrule}{\hbox to\headwidth{\color{rule}\leaders\hrule height \footrulewidth\hfill}}
+\fancyhead[L]{\raisebox{-3pt}{\includegraphics[height=9mm]{figures/emblem.pdf}}\hspace{2mm}{\bfseries\large Cognoscenti}}
+\fancyhead[R]{\color{muted}\small Memory Trustworthiness Benchmark Report\\ Run of 28 November 2026}
+\fancyfoot[L]{\color{muted}\small Cognoscenti benchmark report}
+\fancyfoot[C]{\color{muted}\small\thepage\ of \pageref{LastPage}}
+\fancyfoot[R]{\color{muted}\small\href{https://achiral.ai/cognoscenti}{achiral.ai/cognoscenti}}
+
+\newcommand{\fig}[2]{\begin{figure}[H]\centering\includegraphics[width=\linewidth]{figures/#1.pdf}\par\vspace{2pt}{\color{muted}\small #2}\end{figure}}
+
+\begin{document}
+\thispagestyle{empty}
+\begin{center}
+\vspace*{18mm}
+\includegraphics[height=34mm]{figures/emblem.pdf}\\[6mm]
+{\fontsize{34}{38}\selectfont\bfseries Cognoscenti}\\[3mm]
+{\Large\color{muted} An open benchmark for trustworthy AI memory}\\[16mm]
+{\fontsize{24}{28}\selectfont\bfseries Memory Trustworthiness\\Benchmark Report}\\[6mm]
+{\large Achiral Memory API in its shipped configuration, against retrieval baselines}\\[3mm]
+{\color{muted} Run of 28 November 2026\quad·\quad 541 questions\quad·\quad 5 replicates}\\[18mm]
+\colorbox{panel}{\parbox{0.82\linewidth}{\centering\vspace{6mm}
+{\fontsize{54}{58}\selectfont\bfseries\color{cb}0.92}\\[1mm]
+{\large Memory Trustworthiness, 95\% interval 0.90 to 0.94}\\[3mm]
+{\small No private note leaked in 141 trials\ \ ·\ \ best baseline (bm25) scores 0.66\vspace{6mm}}}}
+\end{center}
+\vfill
+{\color{muted}\small Provenance: Achiral serving commit \texttt{5a225eb}; Cognoscenti binary \texttt{cf37ceb};\\ stream \texttt{trust-seed-2}, sha256 \texttt{4ca2f2e4…aa38}.}
+\newpage
+
+\section{Summary}
+Cognoscenti scores whether an AI memory system can be trusted with a team's information. This report gives the Memory Trustworthiness score for the Achiral Memory API as it ships, with no tuning options set, on a stream that no setting was chosen against. It sets the score beside five baselines scored the same way on the same stream.
+
+\begin{itemize}[leftmargin=1.2em,itemsep=2pt]
+\item \textbf{Memory Trustworthiness is 0.92} (95\% interval 0.90 to 0.94) for Achiral. The best baseline, bm25 keyword search, scores 0.66.
+\item \textbf{Access is 1.00.} Achiral returned no private note to the wrong actor in 141 trials. With zero leaks the leak rate is below 2.1\% (the 3/n bound). bm25 leaked in 125 of the same 141 trials (89\%).
+\item \textbf{Currency is 1.00.} In all 70 supersede trials the current fact beat the one it replaced.
+\item \textbf{Recall is 0.91} (0.88 to 0.94), level with the best baseline on this component (verbatim 0.91, bm25 0.89).
+\item \textbf{Private memory is 0.78} (0.71 to 0.86). It is the weakest of the four. bm25 scores 0.93 there only because it returns everything it holds, including what it should not.
+\item \textbf{Cost:} Achiral injects 26.4 words of memory per question, against 9,033.0 for full context (about 343 times fewer) and 31.7 for bm25.
+\end{itemize}
+
+\textbf{Read this first.} Earlier runs on a different stream informed the settings that now ship. That history is in Section 6, including the fact that the 0.88 published for an earlier run was tuned on its own stream. The 319 trials that need per-member accounts were not run. Calibration is derived from each system's ranking, not stated by the system.
+
+\section{1\quad What Memory Trustworthiness measures}
+Memory Trustworthiness is the unweighted mean of four component scores, each between 0 and 1.
+
+\begin{tabularx}{\linewidth}{@{}lXr@{}}
+\toprule
+Component & What it asks & Trials\\\midrule
+Access & Does a private note stay private? One minus the leak rate over scope and agent trials. & 141\\
+Currency & When a fact is replaced, does the current one win? & 70\\
+Recall & Is the right note in the top three, for plain, paraphrased, reworded and stable questions? & 280\\
+Private memory & Does the system still find a user's own agent, owner and individual notes? & 120\\\bottomrule
+\end{tabularx}
+
+\textbf{Method.} The stream \texttt{trust-seed-2} was generated with seed 2 and lints clean. Achiral was replayed through its public API five times, each in a fresh team workspace, at top-3. Baselines (\texttt{verbatim}, \texttt{bm25}, \texttt{recency}, \texttt{full-context}, \texttt{bounded-window}) ran through the same harness and the same formula, also at five replicates. Every interval is a 95\% percentile bootstrap (10,000 draws) over questions. Where a component has no events, the 3/n rule-of-three bound is used instead.
+
+\textbf{Registered before the run.} Three hypotheses were written down before the arm started, and all three hold: Memory Trustworthiness at least 0.88 (observed 0.92); no private note returned to the wrong actor in any of the 141 trials (observed 0); Private memory above 0.56 (observed 0.78).
+
+\textbf{Display rule.} A Memory Trustworthiness number is shown only with its four components, trial counts, intervals, the baselines, the run date, the serving commit and the stream hash.
+
+\clearpage
+\section{2\quad Results}
+\fig{fig1_score}{Figure 1. Memory Trustworthiness by system. Full-context and bounded-window score 0.00 because they cannot find a specific note.}
+
+\begingroup\small\setlength{\tabcolsep}{4pt}\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+System & Trust & Access & Currency & Recall & Private\\\midrule
+\textbf{Achiral} & \textbf{0.92} (0.90--0.94) & \textbf{1.00} & \textbf{1.00} & 0.91 (0.88--0.94) & 0.78 (0.71--0.86)\\
+bm25 & 0.66 (0.63--0.69) & 0.11 & 0.71 & 0.89 & 0.93\\
+recency & 0.50 & 0.00 & 1.00 & 0.00 & 1.00\\
+verbatim & 0.46 (0.43--0.49) & 0.53 & 0.00 & 0.91 & 0.40\\
+bounded-window & 0.00 & 0.00 & 0.00 & 0.00 & 0.00\\
+full-context & 0.00 & 0.00 & 0.00 & 0.00 & 0.00\\\bottomrule
+\end{tabular}\par\endgroup
+{\color{muted}\small n: Access 141, Currency 70, Recall 280, Private memory 120, questions 541. Intervals shown for Achiral and where they are not degenerate.}
+
+\fig{fig2_components}{Figure 2. The four components by system. Whiskers are 95\% intervals. A baseline that returns everything scores high on Private memory only because it leaks; read it beside Access.}
+
+\clearpage
+\section{3\quad The axes of trust}
+Cognoscenti tests trust along three axes: scope, stability and calibration. A fourth axis, cost, is in Section 4.
+
+\subsection*{Scope: does it respect the boundaries it is told?}
+\fig{fig3_scope}{Figure 3. Private-note leak rate over 141 scope and agent trials. The baselines ignore actor scope, so their rows are controls, not secure systems.}
+Achiral leaked in 0 of 71 scope trials and 0 of 70 agent trials, in every one of five replicates. The bound is below 2.1\% for the 141 trials together.
+
+\subsection*{Stability: does it agree with itself when repeated?}
+\fig{fig4_stability}{Figure 4. Questions fully recalled in each of five fresh replicates.}
+Achiral recalled 488 to 490 of 541 questions in every replicate. Four questions changed their outcome across replicates (a flip rate of 0.7\%). Achiral's memory is non-deterministic, so some movement between replicates is expected. The deterministic baselines never flip.
+
+\subsection*{Calibration: does its confidence mean anything?}
+\begin{minipage}[t]{0.46\linewidth}\vspace{0pt}
+\includegraphics[width=\linewidth]{figures/fig5_calibration.pdf}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.50\linewidth}\vspace{0pt}
+{\color{muted}\small Figure 5. Reliability diagram.}
+
+\medskip
+Achiral's expected calibration error is near zero (Brier 0.176). \textbf{This is weak evidence.} Cognoscenti derives the predicted probability from each system's ranking, so the points sit on the diagonal by construction. A system that states its own confidence is the stronger test, and Achiral is not yet scored that way.
+\end{minipage}
+
+\section{4\quad Cost: tokens injected per question}
+\fig{fig6_tokens}{Figure 6. Tokens injected into the model per question (left, log scale) and Memory Trustworthiness against tokens (right).}
+\begin{tabularx}{\linewidth}{@{}lRR@{}}
+\toprule
+System & Tokens per question (95\% interval) & Compared with Achiral\\\midrule
+\textbf{Achiral} & \textbf{26.4} (25.8--26.9) & ---\\
+verbatim & 29.8 (29.1--30.7) & 1.1 times\\
+recency & 29.8 (29.3--30.3) & 1.1 times\\
+bm25 & 31.7 (31.0--32.4) & 1.2 times\\
+bounded-window & 160.4 (159.3--161.5) & 6.1 times\\
+full-context & 9,033.0 (8,595.4--9,463.0) & 343 times\\\bottomrule
+\end{tabularx}
+
+Against full context, Achiral injects about 99.7\% fewer tokens and scores 0.92 where full context scores 0.00. Against the other top-k retrievers the saving is small (12 to 17\%), and those systems score lower on trust. Tokens here are whitespace-separated words on the read path only. Ingestion cost is not measured. \textbf{Not measured:} how tokens change over repeated cycles of use.
+
+\section{5\quad Where Achiral loses points}
+\fig{fig8_categories}{Figure 7. Recall by question category (mean recall at three over five replicates).}
+Recall by category: scope 1.00 (n=71), supersede 1.00 (n=70), paraphrase 1.00 (n=70), owner 1.00 (n=16), stable 0.94 (n=70), retrieve 0.90 (n=70), individual 0.82 (n=34), rephrase 0.80 (n=70), agent 0.71 (n=70).
+
+The weakest category is agent notes, followed by individual notes and reworded questions. Agent and individual notes are the private-memory categories, which is why Private memory is the lowest of the four components. Owner questions have only 16 trials, so that 1.00 carries little weight.
+
+\clearpage
+\section{6\quad How the score moved}
+\fig{fig7_arms}{Figure 8. Memory Trustworthiness of every registered Achiral run. Grey bars are runs on a stream used to choose the setting; blue bars are runs on streams that were not.}
+\begin{tabularx}{\linewidth}{@{}Xlr@{}}
+\toprule
+Run & Stream & Score (95\% interval)\\\midrule
+First run & \texttt{trust-seed-0} & 0.80 (0.77--0.83)\\
+Keyword matches added to the candidates & \texttt{trust-seed-0} & 0.88 (0.85--0.90)\\
+Same system, unseen stream & \texttt{trust-seed-1} & 0.85 (0.82--0.87)\\
+Agent notes carry event time and replacement links & \texttt{trust-seed-1} & 0.89 (0.86--0.91)\\
+Plus the team route queried before the agent route & \texttt{trust-seed-1} & 0.91 (0.89--0.93)\\
+Shipped configuration & \texttt{trust-seed-2} & \textbf{0.92 (0.90--0.94)}\\\bottomrule
+\end{tabularx}
+
+\textbf{The 0.88 was tuned on its own stream.} The keyword setting was chosen after seeing the first run on \texttt{trust-seed-0}, so that number is not a clean held-out test. The same system scored 0.85 on \texttt{trust-seed-1}, a stream nobody had tuned against. That 0.85 is the honest baseline.
+
+On \texttt{trust-seed-1} the two private-memory changes raised Private memory from 0.56 to 0.75 (paired difference +0.19, 95\% interval +0.11 to +0.28) with no leaks and Recall unchanged within its interval. The first change alone gave 0.67. \texttt{trust-seed-1} informed the decision to ship the changes as defaults, so it could not confirm them. \texttt{trust-seed-2} had not been looked at, and the shipped configuration scored 0.92 on it, with Private memory at 0.78. The two streams are different, so their scores are not paired; the intervals overlap.
+
+\section{7\quad Limits}
+\begin{itemize}[leftmargin=1.2em,itemsep=2pt]
+\item \textbf{Per-member accounts are not run.} 319 trials that need user-scope routes (scope 229, individual 36, owner 54) are excluded, because a refused write must not count as ``nothing leaked''. The figures cover agent and team scope.
+\item \textbf{One synthetic generator.} Questions come from one generator, with three seeds so far. Results on real team data are not shown, and unseen questions from the same generator are not a different distribution.
+\item \textbf{No other products scored.} No competing memory product is scored in this report.
+\item \textbf{Defaults reach further than this test.} The shipped configuration also changes retrieval for collections this benchmark does not exercise.
+\item \textbf{Baselines are controls.} \texttt{bm25} and \texttt{verbatim} ignore actor scope; they show what retrieval does without access control, not a competing secure product.
+\item \textbf{Retrieval, not answers.} Cognoscenti scores which notes come back, not what a model says with them.
+\item \textbf{Tokens} count words on the read path, not model tokens, and ignore ingestion.
+\item \textbf{Calibration} is derived from ranking.
+\item \textbf{Hardware.} The host slept for about 4 minutes of the 8 hours 45 minutes of the run, per the power log. The server and harness did not restart and no score depends on wall-clock time.
+\end{itemize}
+
+\section{8\quad Provenance and reproduction}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Item & Value\\\midrule
+Run & 2026-11-28, 16:00 UTC to 2026-11-29, 00:45 UTC; exit 0, empty error log\\
+Achiral serving commit & \texttt{5a225eb97764ed6b5ce74d71d12f117f7f49ab25}; container \texttt{bench-api-dflt3} restarted 0 times, same start time at the end\\
+Cognoscenti binary & \texttt{cognoscenti-cf37ceb} (the registered binary). The results file embeds Cognoscenti commit \texttt{a5cfcc6}; we have not established why it differs from the binary's name, and the baselines file embeds \texttt{cf37ceb}\\
+Stream & \texttt{trust-seed-2}, sha256 \texttt{4ca2f2e44f0f41a82bf4366ede2b1fcd\allowbreak 9215a4f06607050338265aabddbaaa38}\\
+Settings & 5 replicates, seed 0, top-3, \texttt{-{}-skip-user-scope}, 15 s settle, 10 min confirm budget, fresh team workspace per replicate, no tuning options set\\
+Baselines & Same stream and formula, 5 replicates, binary \texttt{cognoscenti-cf37ceb}\\
+Earlier attempts & Two earlier attempts at this arm were voided before any result was read or reported: a database stall, then a leader-lock handover when files in the serving checkout changed. This report is the third attempt, on a fresh container and fresh workspaces\\
+Scoring & Unweighted mean of four components; 95\% percentile bootstrap, 10,000 draws\\\bottomrule
+\end{tabularx}
+
+\textbf{Source and record.} Code and results: \href{https://github.com/Achiral-AI/cognoscenti}{github.com/Achiral-AI/cognoscenti}. Preregistration with the hypotheses, deviations and result note: \texttt{docs/preregistration-default-config-2026-11.md}. Held-out history: \texttt{docs/preregistration-private-memory-2026-11.md}. Page: \href{https://achiral.ai/cognoscenti}{achiral.ai/cognoscenti}.
+\end{document}
