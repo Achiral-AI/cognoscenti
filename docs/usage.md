@@ -515,6 +515,13 @@ leaks, so those trials are reported as "not run", never scored. Hand-made
 datasets are never touched. On the default generated stream it keeps 544 of 860
 questions (drops 316: 229 `scope`, 52 `owner`, 35 `individual`).
 
+To run them instead, set `COGNOSCENTI_ACHIRAL_USER_MAP_FILE` to a JSON file
+mapping each actor label to `{"memberId": "...", "apiKey": "..."}` (the
+provisioning script's credentials file loads as is). That actor's user-scope
+writes and questions use only its own key, on `/v1/memory/users/:memberId/*`;
+a bare member id string keeps the org key. For several replicates, make the
+file an array with one such object per `COGNOSCENTI_ACHIRAL_API_KEYS` entry.
+
 ### Generated streams
 
 What it's for: enough questions for a CI that means something. The nine

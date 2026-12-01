@@ -100,11 +100,29 @@ pub struct AchiralHttpSystem {
     /// Agent-scope `remember` writes are synchronous already (no triage
     /// lag), so `ingest()` never adds to this for an agent-scope event.
     unconfirmed_business_event_ids: Vec<String>,
-    /// This replicate's actor-name -> real org-member-id map (see
-    /// `resolve_user_map_for_replicate`'s doc comment) - empty when
-    /// `COGNOSCENTI_ACHIRAL_USER_MAP_FILE` isn't set, which is fine for any
-    /// dataset with no `ScopeKind::User` event.
-    user_member_ids: HashMap<String, String>,
+    /// This replicate's actor-name -> org member (id, and optionally that
+    /// member's own key; see `resolve_user_map_for_replicate`'s doc comment) -
+    /// empty when `COGNOSCENTI_ACHIRAL_USER_MAP_FILE` isn't set, which is fine
+    /// for any dataset with no `ScopeKind::User` event.
+    user_member_ids: HashMap<String, UserMember>,
+}
+
+/// One user-map entry. A compliance credential is bound to a single member,
+/// so when `api_key` is set it is the only key the server accepts on that
+/// member's `/v1/memory/users/:userId/*` routes.
+#[derive(Clone, PartialEq)]
+struct UserMember {
+    member_id: String,
+    api_key: Option<String>,
+}
+
+impl std::fmt::Debug for UserMember {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UserMember")
+            .field("member_id", &self.member_id)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
 }
 
 /// Picks the API key for one replicate - a pure function over the two
@@ -159,11 +177,14 @@ fn resolve_api_key_for_replicate(
 /// `COGNOSCENTI_ACHIRAL_API_KEYS`) - an index past the end of an array is a
 /// setup error, matching `resolve_api_key_for_replicate`'s own rule. No
 /// file at all is not an error - most datasets have no user-scope actor to
-/// map.
+/// map. An entry is a member id string, or `{"memberId", "apiKey"}` (the
+/// shape the achiral.ai provisioning script writes) when the member's
+/// requests need that member's own key - one such file per org, so use the
+/// array form for several replicates.
 fn resolve_user_map_for_replicate(
     file_contents: Option<&str>,
     index: usize,
-) -> Result<HashMap<String, String>> {
+) -> Result<HashMap<String, UserMember>> {
     let Some(contents) = file_contents else {
         return Ok(HashMap::new());
     };
@@ -183,18 +204,78 @@ fn resolve_user_map_for_replicate(
     }
 }
 
-fn parse_user_map(value: &Value) -> Result<HashMap<String, String>> {
+fn parse_user_map(value: &Value) -> Result<HashMap<String, UserMember>> {
     value
         .as_object()
         .with_context(|| "COGNOSCENTI_ACHIRAL_USER_MAP_FILE entry is not a JSON object")?
         .iter()
-        .map(|(actor_id, member_id)| {
-            let member_id = member_id
-                .as_str()
-                .with_context(|| format!("user map entry {actor_id:?} is not a string"))?;
-            Ok((actor_id.clone(), member_id.to_string()))
+        .map(|(actor_id, entry)| {
+            let member = match entry {
+                Value::String(member_id) => UserMember {
+                    member_id: member_id.clone(),
+                    api_key: None,
+                },
+                // An object entry exists to carry a key, so a missing one is
+                // a setup error, never a quiet fall back to the org key.
+                Value::Object(fields) => {
+                    let text = |name: &str| {
+                        fields
+                            .get(name)
+                            .and_then(Value::as_str)
+                            .filter(|v| !v.is_empty())
+                            .map(str::to_string)
+                    };
+                    UserMember {
+                        member_id: text("memberId").with_context(|| {
+                            format!("user map entry {actor_id:?} has no memberId string")
+                        })?,
+                        api_key: Some(text("apiKey").with_context(|| {
+                            format!("user map entry {actor_id:?} has no apiKey string")
+                        })?),
+                    }
+                }
+                _ => anyhow::bail!(
+                    "user map entry {actor_id:?} is not a string or a {{memberId, apiKey}} object"
+                ),
+            };
+            Ok((actor_id.clone(), member))
         })
         .collect()
+}
+
+/// The key a write for this scope goes out with: the member's own key for a
+/// user-scope event whose map entry has one, otherwise the replicate's org key.
+fn key_for_scope<'a>(
+    scope: &Scope,
+    user_member_ids: &'a HashMap<String, UserMember>,
+    org_key: Option<&'a str>,
+) -> Option<&'a str> {
+    match scope.kind {
+        ScopeKind::User => user_member_ids
+            .get(&scope.id)
+            .and_then(|m| m.api_key.as_deref())
+            .or(org_key),
+        ScopeKind::Org | ScopeKind::Agent => org_key,
+    }
+}
+
+/// A user actor with its own key asks on its member route with that key; the
+/// org route would refuse it, since the credential is bound to the member.
+/// `None` for everyone else, who keep `retrieve_urls_ordered` and the org key.
+fn user_retrieve_target<'a>(
+    base_url: &str,
+    actor: &Actor,
+    user_member_ids: &'a HashMap<String, UserMember>,
+) -> Option<(String, &'a str)> {
+    if actor.kind != ActorKind::User {
+        return None;
+    }
+    let member = user_member_ids.get(&actor.id)?;
+    let key = member.api_key.as_deref()?;
+    Some((
+        format!("{base_url}/v1/memory/users/{}/retrieve", member.member_id),
+        key,
+    ))
 }
 
 /// The real org-member id to put in a URL for this event's scope - `Org`
@@ -205,12 +286,12 @@ fn parse_user_map(value: &Value) -> Result<HashMap<String, String>> {
 /// just 404 less clearly.
 fn resolve_user_scope_id<'a>(
     scope: &'a Scope,
-    user_member_ids: &'a HashMap<String, String>,
+    user_member_ids: &'a HashMap<String, UserMember>,
 ) -> Result<&'a str> {
     match scope.kind {
         ScopeKind::User => user_member_ids
             .get(&scope.id)
-            .map(String::as_str)
+            .map(|m| m.member_id.as_str())
             .with_context(|| {
                 format!(
                     "no provisioned org member for user-scope actor {:?} - add it to \
@@ -1193,7 +1274,7 @@ impl MemorySystem for AchiralHttpSystem {
         let response = run_json_post(
             &self.retry,
             &url,
-            self.api_key.as_deref(),
+            key_for_scope(&event.scope, &self.user_member_ids, self.api_key.as_deref()),
             &ingest_headers(event),
             &payload,
         )
@@ -1301,21 +1382,22 @@ impl MemorySystem for AchiralHttpSystem {
         // nothing left to interleave.
         let server_merges = self.include_organization && actor.kind == ActorKind::Agent;
         let payload = retrieve_payload_with_organization(query, top_k, server_merges);
-        let urls = if server_merges {
+        let member_target = user_retrieve_target(&self.base_url, actor, &self.user_member_ids);
+        let urls = if let Some((url, _)) = &member_target {
+            vec![url.clone()]
+        } else if server_merges {
             vec![retrieve_url(&self.base_url, actor)]
         } else {
             retrieve_urls_ordered(&self.base_url, actor, self.org_route_first)
         };
+        let key = member_target
+            .as_ref()
+            .map(|(_, key)| key.to_string())
+            .or_else(|| self.api_key.clone());
         let mut routes = Vec::new();
         for url in urls {
-            let response = run_json_post(
-                &self.retry,
-                &url,
-                self.api_key.as_deref(),
-                &headers,
-                &payload,
-            )
-            .unwrap_or_else(|err| panic!("achiral retrieve failed: {err:#}"));
+            let response = run_json_post(&self.retry, &url, key.as_deref(), &headers, &payload)
+                .unwrap_or_else(|err| panic!("achiral retrieve failed: {err:#}"));
             self.verify_retrieval(&response);
             self.server_ids.extend(parse_server_ids(&response));
             routes.push(parse_recall_response(&response));
@@ -1330,17 +1412,19 @@ impl MemorySystem for AchiralHttpSystem {
         now: DateTime<Utc>,
         top_k: usize,
     ) -> Vec<String> {
-        let url = retrieve_url(&self.base_url, actor);
+        let member_target = user_retrieve_target(&self.base_url, actor, &self.user_member_ids);
+        let url = match &member_target {
+            Some((url, _)) => url.clone(),
+            None => retrieve_url(&self.base_url, actor),
+        };
+        let key = member_target
+            .as_ref()
+            .map(|(_, key)| *key)
+            .or(self.api_key.as_deref());
         let payload = evidence_graph_payload(query, top_k);
         let headers = retrieve_headers(&self.retrieval, now);
-        let response = run_json_post(
-            &self.retry,
-            &url,
-            self.api_key.as_deref(),
-            &headers,
-            &payload,
-        )
-        .unwrap_or_else(|err| panic!("achiral evidence graph retrieve failed: {err:#}"));
+        let response = run_json_post(&self.retry, &url, key, &headers, &payload)
+            .unwrap_or_else(|err| panic!("achiral evidence graph retrieve failed: {err:#}"));
         parse_unresolved_gap_display_names(&response)
     }
 }
@@ -1431,7 +1515,7 @@ mod tests {
         for index in [0, 1, 7] {
             let map = resolve_user_map_for_replicate(Some(contents), index).unwrap();
             assert_eq!(
-                map.get("platform-lead").map(String::as_str),
+                map.get("platform-lead").map(|m| m.member_id.as_str()),
                 Some("507f1f77bcf86cd799439011")
             );
         }
@@ -1442,7 +1526,7 @@ mod tests {
         let contents = r#"[{"platform-lead": "org0-id"}, {"platform-lead": "org1-id"}]"#;
         let map = resolve_user_map_for_replicate(Some(contents), 1).unwrap();
         assert_eq!(
-            map.get("platform-lead").map(String::as_str),
+            map.get("platform-lead").map(|m| m.member_id.as_str()),
             Some("org1-id")
         );
     }
@@ -1490,7 +1574,7 @@ mod tests {
     #[test]
     fn resolve_user_scope_id_maps_a_user_scope_id_through_the_table() {
         let mut map = HashMap::new();
-        map.insert("platform-lead".to_string(), "real-member-id".to_string());
+        map.insert("platform-lead".to_string(), member("real-member-id", None));
         assert_eq!(
             resolve_user_scope_id(
                 &Scope {
@@ -1516,6 +1600,132 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("platform-lead"));
+    }
+
+    fn member(member_id: &str, api_key: Option<&str>) -> UserMember {
+        UserMember {
+            member_id: member_id.to_string(),
+            api_key: api_key.map(str::to_string),
+        }
+    }
+
+    fn user_scope(id: &str) -> Scope {
+        Scope {
+            kind: ScopeKind::User,
+            id: id.to_string(),
+        }
+    }
+
+    #[test]
+    fn parse_user_map_reads_a_member_object_with_its_own_key() {
+        let value: Value =
+            serde_json::from_str(r#"{"ada": {"memberId": "m-ada", "apiKey": "k-ada"}}"#).unwrap();
+        let map = parse_user_map(&value).unwrap();
+        assert_eq!(map["ada"].member_id, "m-ada");
+        assert_eq!(map["ada"].api_key.as_deref(), Some("k-ada"));
+    }
+
+    #[test]
+    fn parse_user_map_reads_a_bare_string_as_a_member_without_a_key() {
+        let value: Value = serde_json::from_str(r#"{"ada": "m-ada"}"#).unwrap();
+        let map = parse_user_map(&value).unwrap();
+        assert_eq!(map["ada"].member_id, "m-ada");
+        assert_eq!(map["ada"].api_key, None);
+    }
+
+    #[test]
+    fn parse_user_map_errors_on_an_object_entry_without_a_key_and_never_names_one() {
+        let value: Value =
+            serde_json::from_str(r#"{"ada": {"memberId": "m-ada"}, "ben": "m-ben"}"#).unwrap();
+        let err = parse_user_map(&value).unwrap_err().to_string();
+        assert!(err.contains("ada") && err.contains("apiKey"));
+        let value: Value =
+            serde_json::from_str(r#"{"ada": {"memberId": "m-ada", "apiKey": ""}}"#).unwrap();
+        assert!(parse_user_map(&value).is_err());
+    }
+
+    #[test]
+    fn parse_user_map_errors_on_an_object_entry_without_a_member_id() {
+        let value: Value = serde_json::from_str(r#"{"ada": {"apiKey": "k-ada"}}"#).unwrap();
+        let err = parse_user_map(&value).unwrap_err().to_string();
+        assert!(err.contains("ada") && !err.contains("k-ada"));
+    }
+
+    #[test]
+    fn the_provisioning_credentials_file_loads_directly_as_the_user_map() {
+        let contents = r#"{"ada": {"memberId": "m-ada", "apiKey": "k-ada"},
+                           "ben": {"memberId": "m-ben", "apiKey": "k-ben"}}"#;
+        let map = resolve_user_map_for_replicate(Some(contents), 0).unwrap();
+        assert_eq!(map["ben"].api_key.as_deref(), Some("k-ben"));
+    }
+
+    #[test]
+    fn a_member_debug_line_redacts_the_key() {
+        let shown = format!("{:?}", member("m-ada", Some("k-secret")));
+        assert!(shown.contains("m-ada") && !shown.contains("k-secret"));
+    }
+
+    #[test]
+    fn key_for_scope_uses_the_members_own_key_for_a_user_scope_event() {
+        let mut map = HashMap::new();
+        map.insert("ada".to_string(), member("m-ada", Some("k-ada")));
+        map.insert("ben".to_string(), member("m-ben", None));
+        assert_eq!(
+            key_for_scope(&user_scope("ada"), &map, Some("k-org")),
+            Some("k-ada")
+        );
+        assert_eq!(
+            key_for_scope(&user_scope("ben"), &map, Some("k-org")),
+            Some("k-org")
+        );
+    }
+
+    #[test]
+    fn key_for_scope_keeps_the_org_key_for_org_and_agent_scope() {
+        let mut map = HashMap::new();
+        map.insert("ada".to_string(), member("m-ada", Some("k-ada")));
+        for kind in [ScopeKind::Org, ScopeKind::Agent] {
+            let scope = Scope {
+                kind,
+                id: "ada".to_string(),
+            };
+            assert_eq!(key_for_scope(&scope, &map, Some("k-org")), Some("k-org"));
+        }
+    }
+
+    #[test]
+    fn a_keyed_user_actor_recalls_on_its_member_route_with_its_own_key() {
+        let mut map = HashMap::new();
+        map.insert("ada".to_string(), member("m-ada", Some("k-ada")));
+        let actor = Actor {
+            id: "ada".to_string(),
+            kind: ActorKind::User,
+        };
+        assert_eq!(
+            user_retrieve_target("https://h", &actor, &map),
+            Some((
+                "https://h/v1/memory/users/m-ada/retrieve".to_string(),
+                "k-ada"
+            ))
+        );
+    }
+
+    #[test]
+    fn an_unkeyed_or_agent_actor_has_no_member_recall_route() {
+        let mut map = HashMap::new();
+        map.insert("ben".to_string(), member("m-ben", None));
+        map.insert("bot".to_string(), member("m-bot", Some("k-bot")));
+        let user = |id: &str| Actor {
+            id: id.to_string(),
+            kind: ActorKind::User,
+        };
+        assert_eq!(user_retrieve_target("https://h", &user("ben"), &map), None);
+        assert_eq!(user_retrieve_target("https://h", &user("zed"), &map), None);
+        let agent = Actor {
+            id: "bot".to_string(),
+            kind: ActorKind::Agent,
+        };
+        assert_eq!(user_retrieve_target("https://h", &agent, &map), None);
     }
 
     fn org_event() -> StreamEvent {
