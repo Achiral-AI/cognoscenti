@@ -94,6 +94,8 @@ pub struct AchiralHttpSystem {
     /// The last question's simulated time, so a reinforce lands at the same
     /// clock as the recall it follows.
     feedback_now: DateTime<Utc>,
+    /// The past date the current question names, sent as `asOf`.
+    as_of: Option<DateTime<Utc>>,
     /// Org-scope events ingested since the last successful settle(),
     /// identified by the `businessEventId` achiral.ai's own ingest
     /// response returns - what settle() polls achiral.ai to confirm.
@@ -507,6 +509,7 @@ impl AchiralHttpSystem {
             ),
             server_ids: HashMap::new(),
             feedback_now: Utc::now(),
+            as_of: None,
             user_member_ids,
         })
     }
@@ -703,6 +706,15 @@ pub fn retrieve_url(base_url: &str, actor: &Actor) -> String {
 /// wall-clock state, not simulated time.
 pub fn retrieve_payload(query: &str, top_k: usize) -> Value {
     json!({ "query": query, "limit": top_k })
+}
+
+/// Adds `asOf`, which `PublicMemoryService.recall` filters on: what was in
+/// effect at that date.
+pub fn with_as_of(mut payload: Value, as_of: Option<DateTime<Utc>>) -> Value {
+    if let Some(at) = as_of {
+        payload["asOf"] = json!(at.to_rfc3339());
+    }
+    payload
 }
 
 /// The agent route's body with the opt-in `includeOrganization` flag: the
@@ -1352,6 +1364,10 @@ impl MemorySystem for AchiralHttpSystem {
             .unwrap_or_else(|err| panic!("{err:#}"));
     }
 
+    fn set_as_of(&mut self, as_of: Option<DateTime<Utc>>) {
+        self.as_of = as_of;
+    }
+
     fn use_feedback(&mut self, memory_ids: &[String], helpful: bool) {
         if !self.use_feedback {
             return;
@@ -1381,7 +1397,10 @@ impl MemorySystem for AchiralHttpSystem {
         // Only the agent route accepts the flag; the server merges, so there is
         // nothing left to interleave.
         let server_merges = self.include_organization && actor.kind == ActorKind::Agent;
-        let payload = retrieve_payload_with_organization(query, top_k, server_merges);
+        let payload = with_as_of(
+            retrieve_payload_with_organization(query, top_k, server_merges),
+            self.as_of,
+        );
         let member_target = user_retrieve_target(&self.base_url, actor, &self.user_member_ids);
         let urls = if let Some((url, _)) = &member_target {
             vec![url.clone()]
@@ -1820,6 +1839,14 @@ mod tests {
     }
 
     #[test]
+    fn retrieve_payload_carries_as_of_only_when_the_question_names_a_date() {
+        let at: DateTime<Utc> = "2026-02-16T23:59:59Z".parse().unwrap();
+        let dated = with_as_of(retrieve_payload("q", 3), Some(at));
+        assert_eq!(dated["asOf"], "2026-02-16T23:59:59+00:00");
+        assert_eq!(with_as_of(retrieve_payload("q", 3), None).get("asOf"), None);
+    }
+
+    #[test]
     fn retrieve_payload_carries_query_and_top_k_as_limit() {
         let payload = retrieve_payload("where is it", 5);
         assert_eq!(payload["query"], "where is it");
@@ -2112,6 +2139,7 @@ mod tests {
             include_organization: false,
             server_ids: HashMap::new(),
             feedback_now: Utc::now(),
+            as_of: None,
             user_member_ids: HashMap::new(),
         };
         let now: DateTime<Utc> = "2026-01-01T00:00:00Z".parse().unwrap();
@@ -2140,6 +2168,7 @@ mod tests {
             include_organization: false,
             server_ids: HashMap::new(),
             feedback_now: Utc::now(),
+            as_of: None,
             user_member_ids: HashMap::new(),
         };
         let now: DateTime<Utc> = "2026-01-01T00:00:00Z".parse().unwrap();
@@ -2168,6 +2197,7 @@ mod tests {
             include_organization: false,
             server_ids: HashMap::new(),
             feedback_now: Utc::now(),
+            as_of: None,
             user_member_ids: HashMap::new(),
         };
         assert!(system.capabilities().settle);
@@ -2947,6 +2977,7 @@ mod tests {
             agent_memory_ids: HashMap::new(),
             server_ids: HashMap::new(),
             feedback_now: Utc::now(),
+            as_of: None,
             unconfirmed_business_event_ids: Vec::new(),
             user_member_ids: HashMap::new(),
         }

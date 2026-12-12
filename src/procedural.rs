@@ -190,6 +190,7 @@ pub fn generate_procedural(config: &ProceduralConfig) -> ProceduralStream {
             gold_answer: None,
             validity: None,
             expected_gap_entity_ids: Vec::new(),
+            as_of: None,
         })
     };
 

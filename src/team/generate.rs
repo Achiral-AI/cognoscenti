@@ -415,7 +415,17 @@ impl Ctx {
             gold_answer: Some(answer.to_string()),
             validity,
             expected_gap_entity_ids: Vec::new(),
+            as_of: None,
         }));
+    }
+    /// Dates the last question pushed, to the end of the day it names.
+    fn name_date(&mut self, day: DateTime<Utc>) {
+        if let Some(StreamItem::Question(q)) = self.items.last_mut() {
+            q.as_of = day
+                .date_naive()
+                .and_hms_opt(23, 59, 59)
+                .map(|t| t.and_utc());
+        }
     }
     /// A time at `slot` days after the start, plus a gap.
     fn base(&mut self) -> DateTime<Utc> {
@@ -665,7 +675,8 @@ fn control_asof(ctx: &mut Ctx, id: &str, n: usize) {
         supersedes: Some(ids[0].clone()),
         project: project.clone(),
     });
-    let when = (t0 + (t1 - t0) / 2).format("%b %-d").to_string();
+    let day = t0 + (t1 - t0) / 2;
+    let when = day.format("%b %-d").to_string();
     let (p, a) = (&project.0, ATTRS[attr].phrase);
     let question = match n % 3 {
         0 => format!("What was {p}'s {a} on {when}?"),
@@ -687,6 +698,7 @@ fn control_asof(ctx: &mut Ctx, id: &str, n: usize) {
         &values[0],
         Some(window),
     );
+    ctx.name_date(day);
     finish(
         ctx,
         Scenario::ControlAsOf,
@@ -1089,6 +1101,20 @@ pub fn items_from_jsonl(input: &str) -> anyhow::Result<Vec<TeamItem>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_point_in_time_question_carries_the_date_it_names_and_no_other_does() {
+        let b = batch(0);
+        let asked: Vec<_> = b.stream.questions().collect();
+        let dated: Vec<_> = asked.iter().filter(|q| q.as_of.is_some()).collect();
+        assert_eq!(dated.len(), TeamConfig::first_batch(0).control_asof);
+        for q in dated {
+            let as_of = q.as_of.unwrap();
+            let window = q.validity.as_ref().unwrap();
+            assert!(q.query.contains(&as_of.format("%b %-d").to_string()));
+            assert!(as_of >= window.from && as_of < window.until.unwrap());
+        }
+    }
+
     use super::*;
     use crate::lint::lint;
     use crate::scoring::is_authorized;
