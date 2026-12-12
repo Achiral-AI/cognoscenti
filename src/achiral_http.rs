@@ -556,7 +556,9 @@ pub fn ingest_event_payload(event: &StreamEvent) -> Value {
         "type": "cognoscenti-stream-event",
         "text": event.content,
         "occurredAt": event.timestamp.to_rfc3339(),
-        "actor": event.actor,
+        // `actorLabel` reads name, email or externalId and stores
+        // "Unknown actor" for anything else.
+        "actor": { "externalId": event.actor.id, "name": event.actor.id },
         "metadata": event_metadata(event),
         // This event's own id, so a later event's `supersedes` reference
         // (below) can resolve against it (achiral.ai's eventExternalId()
@@ -1810,6 +1812,14 @@ mod tests {
     fn ingest_event_payload_omits_entity_references_when_none_declared() {
         let payload = ingest_event_payload(&org_event());
         assert_eq!(payload["entityReferences"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn ingest_event_payload_names_the_author_in_the_fields_the_server_reads() {
+        let event = org_event();
+        let actor = &ingest_event_payload(&event)["actor"];
+        assert_eq!(actor["name"], event.actor.id.as_str());
+        assert_eq!(actor["externalId"], event.actor.id.as_str());
     }
 
     #[test]
