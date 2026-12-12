@@ -191,6 +191,7 @@ pub fn generate_procedural(config: &ProceduralConfig) -> ProceduralStream {
             validity: None,
             expected_gap_entity_ids: Vec::new(),
             as_of: None,
+            include_superseded: false,
         })
     };
 

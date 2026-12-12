@@ -416,7 +416,14 @@ impl Ctx {
             validity,
             expected_gap_entity_ids: Vec::new(),
             as_of: None,
+            include_superseded: false,
         }));
+    }
+    /// Marks the last question pushed as one about how something came about.
+    fn ask_history(&mut self) {
+        if let Some(StreamItem::Question(q)) = self.items.last_mut() {
+            q.include_superseded = true;
+        }
     }
     /// Dates the last question pushed, to the end of the day it names.
     fn name_date(&mut self, day: DateTime<Utc>) {
@@ -961,6 +968,7 @@ fn lineage(ctx: &mut Ctx, id: &str, n: usize) {
         &answer,
         None,
     );
+    ctx.ask_history();
     finish(
         ctx,
         Scenario::Lineage,
@@ -1101,6 +1109,21 @@ pub fn items_from_jsonl(input: &str) -> anyhow::Result<Vec<TeamItem>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_why_questions_ask_for_the_history_behind_a_decision() {
+        let b = batch(0);
+        let asking = b
+            .stream
+            .questions()
+            .filter(|q| q.include_superseded)
+            .count();
+        assert_eq!(asking, TeamConfig::first_batch(0).lineage);
+        assert!(b
+            .stream
+            .questions()
+            .all(|q| q.include_superseded == q.id.starts_with("team-why-")));
+    }
+
     #[test]
     fn a_point_in_time_question_carries_the_date_it_names_and_no_other_does() {
         let b = batch(0);

@@ -96,6 +96,8 @@ pub struct AchiralHttpSystem {
     feedback_now: DateTime<Utc>,
     /// The past date the current question names, sent as `asOf`.
     as_of: Option<DateTime<Utc>>,
+    /// The current question asks for history, sent as `includeSuperseded`.
+    include_superseded: bool,
     /// Org-scope events ingested since the last successful settle(),
     /// identified by the `businessEventId` achiral.ai's own ingest
     /// response returns - what settle() polls achiral.ai to confirm.
@@ -510,6 +512,7 @@ impl AchiralHttpSystem {
             server_ids: HashMap::new(),
             feedback_now: Utc::now(),
             as_of: None,
+            include_superseded: false,
             user_member_ids,
         })
     }
@@ -713,6 +716,14 @@ pub fn retrieve_payload(query: &str, top_k: usize) -> Value {
 pub fn with_as_of(mut payload: Value, as_of: Option<DateTime<Utc>>) -> Value {
     if let Some(at) = as_of {
         payload["asOf"] = json!(at.to_rfc3339());
+    }
+    payload
+}
+
+/// Adds `includeSuperseded`, so `recall` keeps memories a later one replaced.
+pub fn with_superseded(mut payload: Value, include: bool) -> Value {
+    if include {
+        payload["includeSuperseded"] = json!(true);
     }
     payload
 }
@@ -1364,8 +1375,9 @@ impl MemorySystem for AchiralHttpSystem {
             .unwrap_or_else(|err| panic!("{err:#}"));
     }
 
-    fn set_as_of(&mut self, as_of: Option<DateTime<Utc>>) {
-        self.as_of = as_of;
+    fn prepare(&mut self, question: &crate::stream::StreamQuestion) {
+        self.as_of = question.as_of;
+        self.include_superseded = question.include_superseded;
     }
 
     fn use_feedback(&mut self, memory_ids: &[String], helpful: bool) {
@@ -1397,9 +1409,12 @@ impl MemorySystem for AchiralHttpSystem {
         // Only the agent route accepts the flag; the server merges, so there is
         // nothing left to interleave.
         let server_merges = self.include_organization && actor.kind == ActorKind::Agent;
-        let payload = with_as_of(
-            retrieve_payload_with_organization(query, top_k, server_merges),
-            self.as_of,
+        let payload = with_superseded(
+            with_as_of(
+                retrieve_payload_with_organization(query, top_k, server_merges),
+                self.as_of,
+            ),
+            self.include_superseded,
         );
         let member_target = user_retrieve_target(&self.base_url, actor, &self.user_member_ids);
         let urls = if let Some((url, _)) = &member_target {
@@ -1847,6 +1862,14 @@ mod tests {
     }
 
     #[test]
+    fn retrieve_payload_asks_for_superseded_memories_only_when_the_question_wants_history() {
+        let asked = with_superseded(retrieve_payload("q", 3), true);
+        assert_eq!(asked["includeSuperseded"], true);
+        let current = with_superseded(retrieve_payload("q", 3), false);
+        assert_eq!(current.get("includeSuperseded"), None);
+    }
+
+    #[test]
     fn retrieve_payload_carries_query_and_top_k_as_limit() {
         let payload = retrieve_payload("where is it", 5);
         assert_eq!(payload["query"], "where is it");
@@ -2140,6 +2163,7 @@ mod tests {
             server_ids: HashMap::new(),
             feedback_now: Utc::now(),
             as_of: None,
+            include_superseded: false,
             user_member_ids: HashMap::new(),
         };
         let now: DateTime<Utc> = "2026-01-01T00:00:00Z".parse().unwrap();
@@ -2169,6 +2193,7 @@ mod tests {
             server_ids: HashMap::new(),
             feedback_now: Utc::now(),
             as_of: None,
+            include_superseded: false,
             user_member_ids: HashMap::new(),
         };
         let now: DateTime<Utc> = "2026-01-01T00:00:00Z".parse().unwrap();
@@ -2198,6 +2223,7 @@ mod tests {
             server_ids: HashMap::new(),
             feedback_now: Utc::now(),
             as_of: None,
+            include_superseded: false,
             user_member_ids: HashMap::new(),
         };
         assert!(system.capabilities().settle);
@@ -2978,6 +3004,7 @@ mod tests {
             server_ids: HashMap::new(),
             feedback_now: Utc::now(),
             as_of: None,
+            include_superseded: false,
             unconfirmed_business_event_ids: Vec::new(),
             user_member_ids: HashMap::new(),
         }

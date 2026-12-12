@@ -93,6 +93,10 @@ pub struct StreamQuestion {
     /// wording, never off its gold.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub as_of: Option<DateTime<Utc>>,
+    /// The question asks why or how something came about, so replaced facts
+    /// are part of the answer. Read off the wording, never off the gold.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_superseded: bool,
     pub gold_event_ids: Vec<String>,
     #[serde(default)]
     pub gold_answer: Option<String>,
