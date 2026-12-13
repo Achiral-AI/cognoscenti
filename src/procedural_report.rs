@@ -218,9 +218,11 @@ pub fn summarise(arm: &str, runs: &[&ProceduralRun]) -> Result<ArmSummary> {
     let flip_rate = (replicates >= 2).then(|| {
         let mut outcomes: Vec<Vec<bool>> = Vec::new();
         for run in runs {
-            for q in 0..run.rows[0].len() {
-                outcomes.push((0..replicates).map(|rep| good(&run.rows[rep][q])).collect());
-            }
+            outcomes.extend((0..run.rows[0].len()).map(|q| {
+                (0..replicates)
+                    .map(|rep| good(&run.rows[rep][q]))
+                    .collect::<Vec<_>>()
+            }));
         }
         Rate::of(&flipped_questions(&outcomes))
     });
