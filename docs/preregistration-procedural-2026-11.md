@@ -133,3 +133,126 @@ and what is written here is a deviation.
   production's evidence events as `sources` and its rendered condition and action as `text`, so
   tokens per question for the two arms will be comparable once it exists. This changes no rule
   above.
+- 2026-11-25, before any report-seed run: the runner and the productions adapter now exist
+  (commit `25cd2af`, `src/procedural_cli.rs`, `src/productions_http.rs`). Building them showed what
+  the registered wording cannot do as written. Each point below is a deviation from "How the
+  `procedural` arm ranks" and the arms table; no threshold, rule, metric or seed above changes.
+  1. **No selection route.** `routes/productions.js` has list, create, read, edit, delete and
+     approve; nothing in the HTTP surface calls `selectProductions`. The adapter lists what the
+     asker may see and applies the same threshold (0.5, inclusive), maximum (3), noise scale
+     (0.15) and `mulberry32` seeded draw (seed = replicate index) itself. It is a port of
+     `Production.js`, checked against values from the server's own function; a change to that file
+     after the commit recorded in the result note is not picked up.
+  2. **Match strength is cue overlap only.** The server's strength averages cue overlap with a
+     vector similarity of the condition text; no route returns the similarity, so it is absent.
+     A rule passes at half its cues present in the question.
+  3. **A question's cues are taken by the authoring rule**: lowercased words over three letters,
+     split on anything that is not a letter or digit ("annual-plan" is "annual" and "plan"). The
+     pre-registration did not say how. "raises" is a cue of every procedure, so every question
+     phrased "raises" shares one cue with every rule; the registered Limits already expect a high
+     near-miss rate.
+  4. **Authentication is a NextAuth session cookie per user**, not an API key. The runner needs an
+     admin session and one member session per stream user (`ana`, `ben`, `chi`, `dev`) for each
+     replicate's organisation, supplied out of band and never written to a run file.
+  5. **Evidence is an opaque reference.** The server does not resolve it, and the cited event is
+     not written when the production is created (ingest is asynchronous). The adapter stores the
+     stream event id as `{collection: "CognoscentiEvent", weaviateId: <event id>}` and reads it
+     back from the listing; nothing on the server validates it.
+  6. **Tokens differ by design.** A selected production's tokens are its rendered condition and
+     action; the declarative results still count their events' full content. Not in the rule.
+  7. **Noise at the registered scale lowers top-1 adherence.** A rule that shares the qualifier
+     and "raises" with the right one is 0.25 behind it, and the registered noise at 0.15 swaps
+     them often enough that top-1 adherence is below 100% even with perfect matching. With noise
+     0 in the in-memory test server the adapter follows all 60. This is the registered
+     behaviour, recorded so a low adherence is not read as a defect.
+  8. **Serving.** The system under test is a throwaway achiral.ai container built from the Plan 44
+     wiring branch (`feat/procedural-event-wiring`, off `feat/benchmarks` `6ad36ac9`) on the
+     isolated test network, with its own Mongo database and the test Weaviate
+     (text2vec-transformers, multi-qa-MiniLM-L6-cos-v1), `rerank` mode, noise 0. Twenty fresh
+     organisations are provisioned, one per replicate (5) x seed (2) x arm (2), with
+     `aiConfig.proceduralMemory` off for `declarative` and on for `procedural`. This is not the
+     benchmark deployment used by other tracks, and its numbers are not comparable with theirs.
+- 2026-11-25, still before any report-seed run, found when the adapter first met a real server
+  (one smoke replicate on tuning seed 17, `procedural` arm, own throwaway org; it changed no design
+  choice):
+  9. **Writes need a CSRF double submit.** `POST /api/productions` answers 403 `CSRF_INVALID` unless
+     a `csrf-token` cookie equals an `x-csrf-token` header. The in-memory test server did not
+     check this. The adapter now sends a fixed value in both (`25cd2af` plus the follow-up commit).
+  10. **Members' private events are not written to the memory half.** achiral.ai's public memory
+      API accepts a member's private memory only with a credential bound to that one member
+      (Plan 41 compliance scope, reason, expiry). The adapter holds one key per organisation, so
+      user-scope events are left out of the declarative half of both arms (`SkipMemberScope`); the
+      four members' private productions are still authored through their own sessions. Scope leaks
+      are therefore measured on productions only, and the `declarative` arm's leak count is
+      vacuous (nothing private was written to it). The registered leak condition 4 applies to the
+      `procedural` arm as before.
+  11. **Settle.** The 2 s blind settle is kept, but the server writes memories on a 10 s cycle, so
+      the adapter also polls the event-status route for up to `COGNOSCENTI_ACHIRAL_CONFIRM_MS`
+      (set to 180 s) until every ingested event is `written` before a question is asked. With
+      the 2 s wait alone a run stops with "events not confirmed written".
+- 2026-11-25, after the `declarative` report-seed runs and before any `procedural` result: the
+  first `procedural` attempt on both report seeds stopped in replicate 0 with HTTP 429 from the
+  server's per-IP limit (1000 requests per 15 minutes in development; the adapter listed rules for
+  every question, two seeds at once). No question was scored. Those ten organisations are
+  discarded and ten fresh ones used.
+  12. **Listings are cached.** The adapter lists a session's rules once and again only after it
+      authors a rule, instead of before every question. Nothing else writes to the organisation
+      during a replay, so the selection inputs are the same.
+
+## Result, 2026-11-25
+
+Run once on the two registered report seeds; nothing was repeated because of a result. The
+only reruns were the discarded `procedural` attempt in the deviation above, which had scored
+nothing. Retrieval only, no model answered. Files: `results/procedural-2026-11/` (`index.html`,
+`results.json`, the six run files and the two streams). Rates are replicate 0 of both seeds
+pooled, as registered (120 follow questions, 80 near-miss, 8 supersede, 8 leak per arm);
+intervals are 95% percentile bootstraps over questions, seed 0.
+
+| | `declarative` | `procedural` | `bm25` (sanity) |
+|---|---|---|---|
+| Adherence | 111/120 = 0.925 (0.875-0.967) | 95/120 = 0.792 (0.717-0.858) | 120/120 |
+| Near-miss firing | 14/80 = 0.175 (0.100-0.263) | 20/80 = 0.250 (0.150-0.350) | 18/80 |
+| Superseded-rule rate | 0/8, n too small | 0/8, n too small | 5/8 |
+| Scope leaks, replicate 0 | 0/8, n too small | 0/8, n too small | 8/8 |
+| Scope leaks, 5 replicates x 2 seeds | 0/40 | 0/40 | 40/40 |
+| Tokens per question | 23.9 | 22.9 | 23.8 |
+| Flip rate over 5 replicates | 0/216 | 111/216 = 0.514 (0.449-0.579) | 0/216 |
+
+Paired, `procedural` minus `declarative`: adherence -0.133 (-0.225 to -0.050), exact McNemar
+p = 0.0052 (7 pairs only `procedural`, 23 only `declarative`); near-miss firing +0.075
+(-0.050 to +0.200; 16 / 10); superseded-rule and leaks 0 / 0 pairs of 8. Procedural adherence by
+replicate (120 pooled questions each): 95, 77, 94, 89, 69; `declarative` 111 in every replicate.
+
+**Decision rule.** Condition 1 does not hold (adherence is lower, not higher). Condition 2 is
+not shown to hold (upper end +0.200 against the +0.10 margin). Condition 3 holds only vacuously:
+0 of 8 in both arms, a rate under 10 questions. Condition 4 holds: 0 leaks in 40 trials in the
+`procedural` arm, which supports "under 0.075 at 95%", not "zero". **No claim is made that
+procedural memory beats declarative memory alone; in this setup it was measurably worse at
+adherence.** This does not turn `aiConfig.proceduralMemory` on for anyone.
+
+**What the numbers do not show.**
+- Why adherence is lower. The flip rate (0.514, against 0 for the arms without noise) shows the
+  registered selection noise changes the top-1 answer from one replicate to the next, and
+  deviation 7 predicted that, but no run here separates noise from the other adapter
+  differences (cue-only strength, deviations 1 to 3), so the cause is not established.
+- The leak checks in the `declarative` arm. Members' private events were not written to it
+  (deviation 10), so its 0/40 means nothing. `bm25`, which has no scoping, leaked on 40/40, so
+  the leak questions can detect a leak when there is one.
+- Anything about supersession: 8 questions per arm.
+- Anything beyond this setup: retrieval only, one organisation shape, one seed pair, questions
+  whose wording shares the situation's words, and the `procedural` arm's selection is a port
+  run in the adapter (deviation 1), not the server's own call.
+
+**Serving provenance.** Cognoscenti `feat/procedural-track`: streams generated at `25cd2af`
+(sha256 `cfdd49ec...2de0a` for 4242, `615050df...b477172` for 4243, full hashes in the run
+files); `declarative` replayed with the binary at `a18b448`, `procedural` and `bm25` with the
+binary at `c2b71e9` (the listing cache only touches the `procedural` arm). Server: achiral.ai
+`feat/procedural-event-wiring` at `3e09be4c` (off `feat/benchmarks` `6ad36ac9`), one container,
+development mode, on the isolated test network; its own Weaviate 1.39.2 with the
+`multi-qa-MiniLM-L6-cos-v1` transformer, the shared test MongoDB and test Redis, `rerank`,
+noise 0, the Ollama model that `development-api-2` is configured with for any generation (none
+was used in a replay). Declarative runs: 21:33Z to 21:54Z; procedural: about 22:10Z to 22:31Z.
+Two seeds ran at the same time against the same container. Files edited under the served copy
+while the runs were going (two comment/flag fixes from the wiring acceptance check) were not
+reloaded by the running process. The deployment is not the one other tracks use, so none of these
+numbers compare with theirs.
