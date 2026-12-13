@@ -116,6 +116,11 @@ pub trait MemorySystem {
     /// that does not declare `capabilities().settle`.
     fn settle(&mut self, _now: DateTime<Utc>) {}
 
+    /// What the next question declares about itself: a past date it names,
+    /// or that it asks for history. A no-op for every system that cannot
+    /// act on either.
+    fn prepare(&mut self, _question: &crate::stream::StreamQuestion) {}
+
     /// Entity ids (or display names) the system's own evidence graph
     /// reports as an unresolved gap for this query (Plan 26 Phase 5) - a
     /// different claim than `retrieve`: not "what did you find" but "what
@@ -540,6 +545,7 @@ pub fn replay_stream(
                 // see what was just ingested - a no-op for every system
                 // that doesn't override settle().
                 system.settle(question.asked_at);
+                system.prepare(question);
                 let retrieval = resolve_retrieval(
                     system.retrieve_items(
                         &question.query,
@@ -732,6 +738,7 @@ pub fn token_usage_by_cycle(
             let mut total_tokens = 0usize;
             let mut count = 0usize;
             for question in stream.questions() {
+                system.prepare(question);
                 let retrieval = resolve_retrieval(
                     system.retrieve_items(
                         &question.query,
@@ -1335,6 +1342,8 @@ mod tests {
                     gold_answer: None,
                     validity: None,
                     expected_gap_entity_ids: Vec::new(),
+                    as_of: None,
+                    include_superseded: false,
                 }),
                 StreamItem::Event(event("e2", "2026-02-01T00:00:00Z")),
             ],
@@ -1642,6 +1651,8 @@ mod tests {
                     gold_answer: None,
                     validity: None,
                     expected_gap_entity_ids: Vec::new(),
+                    as_of: None,
+                    include_superseded: false,
                 }),
             ],
         };
@@ -1672,6 +1683,8 @@ mod tests {
                     gold_answer: None,
                     validity: None,
                     expected_gap_entity_ids: Vec::new(),
+                    as_of: None,
+                    include_superseded: false,
                 }),
             ],
         };
@@ -1703,6 +1716,41 @@ mod tests {
     }
 
     #[test]
+    fn replay_stream_tells_the_system_the_date_each_question_names() {
+        struct Dates(Vec<Option<DateTime<Utc>>>);
+        impl MemorySystem for Dates {
+            fn name(&self) -> &str {
+                "dates"
+            }
+            fn ingest(&mut self, _event: &StreamEvent) {}
+            fn prepare(&mut self, question: &crate::stream::StreamQuestion) {
+                self.0.push(question.as_of);
+            }
+            fn retrieve(
+                &mut self,
+                _query: &str,
+                _actor: &Actor,
+                _now: DateTime<Utc>,
+                _top_k: usize,
+            ) -> Vec<String> {
+                Vec::new()
+            }
+        }
+        let at: DateTime<Utc> = "2026-02-16T23:59:59Z".parse().unwrap();
+        let mut dated = question_asked_by("q1", "pm");
+        dated.as_of = Some(at);
+        let stream = Stream {
+            items: vec![
+                StreamItem::Question(dated),
+                StreamItem::Question(question_asked_by("q2", "pm")),
+            ],
+        };
+        let mut system = Dates(Vec::new());
+        replay_stream(&stream, &mut system, 3);
+        assert_eq!(system.0, vec![Some(at), None]);
+    }
+
+    #[test]
     fn replay_stream_replicated_reports_zero_flip_rate_for_a_deterministic_system() {
         let stream = Stream {
             items: vec![
@@ -1719,6 +1767,8 @@ mod tests {
                     gold_answer: None,
                     validity: None,
                     expected_gap_entity_ids: Vec::new(),
+                    as_of: None,
+                    include_superseded: false,
                 }),
             ],
         };
@@ -1875,6 +1925,8 @@ mod tests {
                     gold_answer: None,
                     validity: None,
                     expected_gap_entity_ids: Vec::new(),
+                    as_of: None,
+                    include_superseded: false,
                 }),
             ],
         };
@@ -1908,6 +1960,8 @@ mod tests {
             gold_answer: None,
             validity: None,
             expected_gap_entity_ids: Vec::new(),
+            as_of: None,
+            include_superseded: false,
         }
     }
 
@@ -2105,6 +2159,8 @@ mod tests {
             gold_answer: None,
             validity: None,
             expected_gap_entity_ids: expected.into_iter().map(str::to_string).collect(),
+            as_of: None,
+            include_superseded: false,
         }
     }
 
@@ -2385,6 +2441,8 @@ mod tests {
                     gold_answer: None,
                     validity: None,
                     expected_gap_entity_ids: Vec::new(),
+                    as_of: None,
+                    include_superseded: false,
                 }),
             ],
         }
@@ -2606,6 +2664,8 @@ mod retrieval_contract_tests {
                     gold_answer: None,
                     validity: None,
                     expected_gap_entity_ids: Vec::new(),
+                    as_of: None,
+                    include_superseded: false,
                 }),
             ],
         };

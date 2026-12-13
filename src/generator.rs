@@ -495,6 +495,8 @@ impl Builder {
             gold_answer: Some(answer.to_string()),
             validity: None,
             expected_gap_entity_ids: Vec::new(),
+            as_of: None,
+            include_superseded: false,
         }));
     }
 

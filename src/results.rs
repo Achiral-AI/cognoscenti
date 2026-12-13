@@ -830,6 +830,8 @@ mod tests {
                 gold_answer: None,
                 validity: None,
                 expected_gap_entity_ids: vec![],
+                as_of: None,
+                include_superseded: false,
             })
         };
         let stream = Stream {

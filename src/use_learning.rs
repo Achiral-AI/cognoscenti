@@ -453,6 +453,8 @@ pub fn generate_use_learning(config: &UseLearningConfig) -> Stream {
                     gold_answer: Some(answer),
                     validity: None,
                     expected_gap_entity_ids: Vec::new(),
+                    as_of: None,
+                    include_superseded: false,
                 }));
             }
         }

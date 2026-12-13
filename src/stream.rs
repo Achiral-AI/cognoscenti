@@ -88,6 +88,15 @@ pub struct StreamQuestion {
     pub query: String,
     pub asked_at: DateTime<Utc>,
     pub asked_by: Actor,
+    /// The past date the question itself names ("what was it on Feb 16?"),
+    /// for a system that can retrieve as of a date. Read off the question's
+    /// wording, never off its gold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub as_of: Option<DateTime<Utc>>,
+    /// The question asks why or how something came about, so replaced facts
+    /// are part of the answer. Read off the wording, never off the gold.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_superseded: bool,
     pub gold_event_ids: Vec<String>,
     #[serde(default)]
     pub gold_answer: Option<String>,

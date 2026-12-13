@@ -94,6 +94,10 @@ pub struct AchiralHttpSystem {
     /// The last question's simulated time, so a reinforce lands at the same
     /// clock as the recall it follows.
     feedback_now: DateTime<Utc>,
+    /// The past date the current question names, sent as `asOf`.
+    as_of: Option<DateTime<Utc>>,
+    /// The current question asks for history, sent as `includeSuperseded`.
+    include_superseded: bool,
     /// Org-scope events ingested since the last successful settle(),
     /// identified by the `businessEventId` achiral.ai's own ingest
     /// response returns - what settle() polls achiral.ai to confirm.
@@ -507,6 +511,8 @@ impl AchiralHttpSystem {
             ),
             server_ids: HashMap::new(),
             feedback_now: Utc::now(),
+            as_of: None,
+            include_superseded: false,
             user_member_ids,
         })
     }
@@ -550,7 +556,9 @@ pub fn ingest_event_payload(event: &StreamEvent) -> Value {
         "type": "cognoscenti-stream-event",
         "text": event.content,
         "occurredAt": event.timestamp.to_rfc3339(),
-        "actor": event.actor,
+        // `actorLabel` reads name, email or externalId and stores
+        // "Unknown actor" for anything else.
+        "actor": { "externalId": event.actor.id, "name": event.actor.id },
         "metadata": event_metadata(event),
         // This event's own id, so a later event's `supersedes` reference
         // (below) can resolve against it (achiral.ai's eventExternalId()
@@ -703,6 +711,23 @@ pub fn retrieve_url(base_url: &str, actor: &Actor) -> String {
 /// wall-clock state, not simulated time.
 pub fn retrieve_payload(query: &str, top_k: usize) -> Value {
     json!({ "query": query, "limit": top_k })
+}
+
+/// Adds `asOf`, which `PublicMemoryService.recall` filters on: what was in
+/// effect at that date.
+pub fn with_as_of(mut payload: Value, as_of: Option<DateTime<Utc>>) -> Value {
+    if let Some(at) = as_of {
+        payload["asOf"] = json!(at.to_rfc3339());
+    }
+    payload
+}
+
+/// Adds `includeSuperseded`, so `recall` keeps memories a later one replaced.
+pub fn with_superseded(mut payload: Value, include: bool) -> Value {
+    if include {
+        payload["includeSuperseded"] = json!(true);
+    }
+    payload
 }
 
 /// The agent route's body with the opt-in `includeOrganization` flag: the
@@ -1352,6 +1377,11 @@ impl MemorySystem for AchiralHttpSystem {
             .unwrap_or_else(|err| panic!("{err:#}"));
     }
 
+    fn prepare(&mut self, question: &crate::stream::StreamQuestion) {
+        self.as_of = question.as_of;
+        self.include_superseded = question.include_superseded;
+    }
+
     fn use_feedback(&mut self, memory_ids: &[String], helpful: bool) {
         if !self.use_feedback {
             return;
@@ -1381,7 +1411,13 @@ impl MemorySystem for AchiralHttpSystem {
         // Only the agent route accepts the flag; the server merges, so there is
         // nothing left to interleave.
         let server_merges = self.include_organization && actor.kind == ActorKind::Agent;
-        let payload = retrieve_payload_with_organization(query, top_k, server_merges);
+        let payload = with_superseded(
+            with_as_of(
+                retrieve_payload_with_organization(query, top_k, server_merges),
+                self.as_of,
+            ),
+            self.include_superseded,
+        );
         let member_target = user_retrieve_target(&self.base_url, actor, &self.user_member_ids);
         let urls = if let Some((url, _)) = &member_target {
             vec![url.clone()]
@@ -1779,6 +1815,14 @@ mod tests {
     }
 
     #[test]
+    fn ingest_event_payload_names_the_author_in_the_fields_the_server_reads() {
+        let event = org_event();
+        let actor = &ingest_event_payload(&event)["actor"];
+        assert_eq!(actor["name"], event.actor.id.as_str());
+        assert_eq!(actor["externalId"], event.actor.id.as_str());
+    }
+
+    #[test]
     fn ingest_event_payload_carries_content_as_text_and_timestamp_as_occurred_at() {
         let payload = ingest_event_payload(&org_event());
         assert_eq!(payload["text"], "hello");
@@ -1817,6 +1861,22 @@ mod tests {
     fn ingest_event_payload_carries_its_own_id_as_a_top_level_field() {
         let payload = ingest_event_payload(&org_event());
         assert_eq!(payload["id"], "e1");
+    }
+
+    #[test]
+    fn retrieve_payload_carries_as_of_only_when_the_question_names_a_date() {
+        let at: DateTime<Utc> = "2026-02-16T23:59:59Z".parse().unwrap();
+        let dated = with_as_of(retrieve_payload("q", 3), Some(at));
+        assert_eq!(dated["asOf"], "2026-02-16T23:59:59+00:00");
+        assert_eq!(with_as_of(retrieve_payload("q", 3), None).get("asOf"), None);
+    }
+
+    #[test]
+    fn retrieve_payload_asks_for_superseded_memories_only_when_the_question_wants_history() {
+        let asked = with_superseded(retrieve_payload("q", 3), true);
+        assert_eq!(asked["includeSuperseded"], true);
+        let current = with_superseded(retrieve_payload("q", 3), false);
+        assert_eq!(current.get("includeSuperseded"), None);
     }
 
     #[test]
@@ -2112,6 +2172,8 @@ mod tests {
             include_organization: false,
             server_ids: HashMap::new(),
             feedback_now: Utc::now(),
+            as_of: None,
+            include_superseded: false,
             user_member_ids: HashMap::new(),
         };
         let now: DateTime<Utc> = "2026-01-01T00:00:00Z".parse().unwrap();
@@ -2140,6 +2202,8 @@ mod tests {
             include_organization: false,
             server_ids: HashMap::new(),
             feedback_now: Utc::now(),
+            as_of: None,
+            include_superseded: false,
             user_member_ids: HashMap::new(),
         };
         let now: DateTime<Utc> = "2026-01-01T00:00:00Z".parse().unwrap();
@@ -2168,6 +2232,8 @@ mod tests {
             include_organization: false,
             server_ids: HashMap::new(),
             feedback_now: Utc::now(),
+            as_of: None,
+            include_superseded: false,
             user_member_ids: HashMap::new(),
         };
         assert!(system.capabilities().settle);
@@ -2947,6 +3013,8 @@ mod tests {
             agent_memory_ids: HashMap::new(),
             server_ids: HashMap::new(),
             feedback_now: Utc::now(),
+            as_of: None,
+            include_superseded: false,
             unconfirmed_business_event_ids: Vec::new(),
             user_member_ids: HashMap::new(),
         }

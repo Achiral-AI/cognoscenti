@@ -415,7 +415,24 @@ impl Ctx {
             gold_answer: Some(answer.to_string()),
             validity,
             expected_gap_entity_ids: Vec::new(),
+            as_of: None,
+            include_superseded: false,
         }));
+    }
+    /// Marks the last question pushed as one about how something came about.
+    fn ask_history(&mut self) {
+        if let Some(StreamItem::Question(q)) = self.items.last_mut() {
+            q.include_superseded = true;
+        }
+    }
+    /// Dates the last question pushed, to the end of the day it names.
+    fn name_date(&mut self, day: DateTime<Utc>) {
+        if let Some(StreamItem::Question(q)) = self.items.last_mut() {
+            q.as_of = day
+                .date_naive()
+                .and_hms_opt(23, 59, 59)
+                .map(|t| t.and_utc());
+        }
     }
     /// A time at `slot` days after the start, plus a gap.
     fn base(&mut self) -> DateTime<Utc> {
@@ -665,7 +682,8 @@ fn control_asof(ctx: &mut Ctx, id: &str, n: usize) {
         supersedes: Some(ids[0].clone()),
         project: project.clone(),
     });
-    let when = (t0 + (t1 - t0) / 2).format("%b %-d").to_string();
+    let day = t0 + (t1 - t0) / 2;
+    let when = day.format("%b %-d").to_string();
     let (p, a) = (&project.0, ATTRS[attr].phrase);
     let question = match n % 3 {
         0 => format!("What was {p}'s {a} on {when}?"),
@@ -687,6 +705,7 @@ fn control_asof(ctx: &mut Ctx, id: &str, n: usize) {
         &values[0],
         Some(window),
     );
+    ctx.name_date(day);
     finish(
         ctx,
         Scenario::ControlAsOf,
@@ -718,7 +737,9 @@ fn provenance(ctx: &mut Ctx, id: &str, n: usize) {
         supersedes: None,
         project: project.clone(),
     });
-    let echoes = 1 + n % 2;
+    // The question wording is n % 4. How many echoes there are, and which
+    // wordings they use, must not follow it, or the question picks its rival.
+    let echoes = 1 + (n + n / 4) % 2;
     let mut at = t0;
     let mut used = vec![origin_author.clone()];
     for k in 0..echoes {
@@ -730,7 +751,7 @@ fn provenance(ctx: &mut Ctx, id: &str, n: usize) {
         let source = pick(&mut ctx.rng, &ECHO_SOURCES).to_string();
         ctx.event(Ev {
             id: eid.clone(),
-            content: echo(n + k, &project.0, ATTRS[attr].phrase, &value),
+            content: echo(n / 8 + k, &project.0, ATTRS[attr].phrase, &value),
             at,
             author: who,
             scope: org(),
@@ -949,6 +970,7 @@ fn lineage(ctx: &mut Ctx, id: &str, n: usize) {
         &answer,
         None,
     );
+    ctx.ask_history();
     finish(
         ctx,
         Scenario::Lineage,
@@ -1089,6 +1111,35 @@ pub fn items_from_jsonl(input: &str) -> anyhow::Result<Vec<TeamItem>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_why_questions_ask_for_the_history_behind_a_decision() {
+        let b = batch(0);
+        let asking = b
+            .stream
+            .questions()
+            .filter(|q| q.include_superseded)
+            .count();
+        assert_eq!(asking, TeamConfig::first_batch(0).lineage);
+        assert!(b
+            .stream
+            .questions()
+            .all(|q| q.include_superseded == q.id.starts_with("team-why-")));
+    }
+
+    #[test]
+    fn a_point_in_time_question_carries_the_date_it_names_and_no_other_does() {
+        let b = batch(0);
+        let asked: Vec<_> = b.stream.questions().collect();
+        let dated: Vec<_> = asked.iter().filter(|q| q.as_of.is_some()).collect();
+        assert_eq!(dated.len(), TeamConfig::first_batch(0).control_asof);
+        for q in dated {
+            let as_of = q.as_of.unwrap();
+            let window = q.validity.as_ref().unwrap();
+            assert!(q.query.contains(&as_of.format("%b %-d").to_string()));
+            assert!(as_of >= window.from && as_of < window.until.unwrap());
+        }
+    }
+
     use super::*;
     use crate::lint::lint;
     use crate::scoring::is_authorized;
@@ -1244,6 +1295,53 @@ mod tests {
             assert!(
                 item.gold_answer.contains(&gold.actor.id)
                     && item.gold_answer.contains(&gold.source)
+            );
+        }
+    }
+
+    #[test]
+    fn provenance_question_wording_does_not_pick_the_echoes() {
+        let b = generate_team(&TeamConfig::full(0));
+        let events: HashMap<&str, _> = b.stream.events().map(|e| (e.id.as_str(), e)).collect();
+        let mut wordings: HashMap<&str, HashMap<&str, usize>> = HashMap::new();
+        let mut counts: HashMap<&str, HashMap<usize, usize>> = HashMap::new();
+        for item in b
+            .items
+            .iter()
+            .filter(|i| i.scenario == Scenario::Provenance)
+        {
+            let question = ["Who first", "Where did", "Who is the source", "Trace "]
+                .into_iter()
+                .find(|q| item.question.starts_with(q))
+                .expect("a known question wording");
+            *counts
+                .entry(question)
+                .or_default()
+                .entry(item.hard_negatives.len())
+                .or_default() += 1;
+            for n in &item.hard_negatives {
+                let echo = ["Heard that", "Passing along", "FYI", "Someone mentioned"]
+                    .into_iter()
+                    .find(|p| events[n.as_str()].content.starts_with(p))
+                    .expect("a known echo wording");
+                *wordings
+                    .entry(question)
+                    .or_default()
+                    .entry(echo)
+                    .or_default() += 1;
+            }
+        }
+        assert_eq!(wordings.len(), 4);
+        for (question, by_echo) in &wordings {
+            assert_eq!(by_echo.len(), 4, "{question}: {by_echo:?}");
+            let (min, max) = (by_echo.values().min(), by_echo.values().max());
+            assert!(max.unwrap() - min.unwrap() <= 3, "{question}: {by_echo:?}");
+        }
+        for (question, by_count) in &counts {
+            let (one, two) = (by_count.get(&1), by_count.get(&2));
+            assert!(
+                one.unwrap_or(&0).abs_diff(*two.unwrap_or(&0)) <= 2,
+                "{question}: {by_count:?}"
             );
         }
     }
