@@ -40,7 +40,7 @@ postmortems, customer commitments, procedural next action, contradiction detecti
 and noise, the `atlas-03` fan shape, and the scale scenarios (5-50 people, thousands to
 millions of events).
 
-Files, in `datasets/generated/team-seed-0/` (first batch, seed 0, 64 items, 199 events):
+Files, in `datasets/generated/team-seed-0/` (first batch, seed 0, 64 items, 202 events):
 `stream.jsonl` (passes `--lint-stream`), `items.jsonl` (the gold the scorer reads),
 `review.csv` (what reviewers open), `CHECKSUMS.txt` (sha256 of each). Regenerate with
 `cargo run --example team_track -- generate --seed 0 --size first --out-dir <dir>`; the

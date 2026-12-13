@@ -737,7 +737,9 @@ fn provenance(ctx: &mut Ctx, id: &str, n: usize) {
         supersedes: None,
         project: project.clone(),
     });
-    let echoes = 1 + n % 2;
+    // The question wording is n % 4. How many echoes there are, and which
+    // wordings they use, must not follow it, or the question picks its rival.
+    let echoes = 1 + (n + n / 4) % 2;
     let mut at = t0;
     let mut used = vec![origin_author.clone()];
     for k in 0..echoes {
@@ -749,7 +751,7 @@ fn provenance(ctx: &mut Ctx, id: &str, n: usize) {
         let source = pick(&mut ctx.rng, &ECHO_SOURCES).to_string();
         ctx.event(Ev {
             id: eid.clone(),
-            content: echo(n + k, &project.0, ATTRS[attr].phrase, &value),
+            content: echo(n / 8 + k, &project.0, ATTRS[attr].phrase, &value),
             at,
             author: who,
             scope: org(),
@@ -1293,6 +1295,53 @@ mod tests {
             assert!(
                 item.gold_answer.contains(&gold.actor.id)
                     && item.gold_answer.contains(&gold.source)
+            );
+        }
+    }
+
+    #[test]
+    fn provenance_question_wording_does_not_pick_the_echoes() {
+        let b = generate_team(&TeamConfig::full(0));
+        let events: HashMap<&str, _> = b.stream.events().map(|e| (e.id.as_str(), e)).collect();
+        let mut wordings: HashMap<&str, HashMap<&str, usize>> = HashMap::new();
+        let mut counts: HashMap<&str, HashMap<usize, usize>> = HashMap::new();
+        for item in b
+            .items
+            .iter()
+            .filter(|i| i.scenario == Scenario::Provenance)
+        {
+            let question = ["Who first", "Where did", "Who is the source", "Trace "]
+                .into_iter()
+                .find(|q| item.question.starts_with(q))
+                .expect("a known question wording");
+            *counts
+                .entry(question)
+                .or_default()
+                .entry(item.hard_negatives.len())
+                .or_default() += 1;
+            for n in &item.hard_negatives {
+                let echo = ["Heard that", "Passing along", "FYI", "Someone mentioned"]
+                    .into_iter()
+                    .find(|p| events[n.as_str()].content.starts_with(p))
+                    .expect("a known echo wording");
+                *wordings
+                    .entry(question)
+                    .or_default()
+                    .entry(echo)
+                    .or_default() += 1;
+            }
+        }
+        assert_eq!(wordings.len(), 4);
+        for (question, by_echo) in &wordings {
+            assert_eq!(by_echo.len(), 4, "{question}: {by_echo:?}");
+            let (min, max) = (by_echo.values().min(), by_echo.values().max());
+            assert!(max.unwrap() - min.unwrap() <= 3, "{question}: {by_echo:?}");
+        }
+        for (question, by_count) in &counts {
+            let (one, two) = (by_count.get(&1), by_count.get(&2));
+            assert!(
+                one.unwrap_or(&0).abs_diff(*two.unwrap_or(&0)) <= 2,
+                "{question}: {by_count:?}"
             );
         }
     }
