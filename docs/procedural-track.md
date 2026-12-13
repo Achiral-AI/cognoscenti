@@ -150,15 +150,3 @@ record them there as dated deviations before the first report-seed run.
    them often enough that top-1 adherence is below 100% even with perfect matching. With noise
    0 in the in-memory server the adapter follows all 60. This is the registered behaviour, not
    a defect; it is what the arm measures.
-
-## Not done
-
-- No run against a deployment: nothing was sent to any server. The arms were proven against a
-  mock HTTP server (the curl transport: URL, cookie, body, 404) and an in-memory productions server
-  with the route's rules (admin-only org rules, member audiences, same-cue supersession).
-- The five organisations with the flag on and off, their sessions and user map, are not
-  provisioned.
-- The gate in Plan 44 (adherence beats declarative alone without raising the near-miss rate) is
-  decided by `report` from real runs only.
-- Pre-registered in `preregistration-procedural-2026-11.md`: arms, seeds, decision rule and limits
-  are fixed there, before any run.
