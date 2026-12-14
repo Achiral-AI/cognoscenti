@@ -96,7 +96,8 @@ fn main() -> Result<()> {
                 stream: Stream::load(dir.join("stream.jsonl").to_str().unwrap())?,
                 items: items_from_jsonl(&fs::read_to_string(dir.join("items.jsonl"))?)?,
             };
-            let imported = import_review(&batch.items, &fs::read_to_string(&review)?)?;
+            let csv_text = fs::read_to_string(&review)?;
+            let imported = import_review(&batch.items, &csv_text)?;
             let s = &imported.summary;
             ensure!(
                 s.unreviewed == 0 || allow_unreviewed,
@@ -104,10 +105,24 @@ fn main() -> Result<()> {
                 s.unreviewed,
                 s.total
             );
-            let reviewed = apply_review(&batch, &imported);
+            let reviewed = if s.unreviewed == 0 {
+                cognoscenti::team::review::freeze(&batch, &csv_text)?.0
+            } else {
+                apply_review(&batch, &imported)
+            };
             let out = Path::new(&out_dir);
             fs::create_dir_all(out)?;
-            fs::write(out.join("stream.jsonl"), to_jsonl_plain(&reviewed))?;
+            let source = fs::read_to_string(dir.join("stream.jsonl"))?;
+            let seed = source
+                .lines()
+                .take_while(|line| line.starts_with('#'))
+                .flat_map(str::split_whitespace)
+                .find_map(|word| word.strip_prefix("seed=")?.parse::<u64>().ok());
+            let mut stream = to_jsonl_plain(&reviewed);
+            if let Some(seed) = seed {
+                stream.insert_str(0, &format!("# seed={seed}\n"))
+            }
+            fs::write(out.join("stream.jsonl"), stream)?;
             fs::write(out.join("items.jsonl"), items_to_jsonl(&reviewed.items))?;
             fs::write(
                 out.join("review-summary.json"),

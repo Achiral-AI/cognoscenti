@@ -118,5 +118,31 @@ pub fn items_beside_stream(
     if !path.is_file() {
         return Ok(None);
     }
-    Ok(Some(items_from_jsonl(&std::fs::read_to_string(&path)?)?))
+    let items = items_from_jsonl(&std::fs::read_to_string(&path)?)?;
+    review::validate_batch(stream, &items)?;
+    let summary = dir.join("review-summary.json");
+    if summary.try_exists()? {
+        let review: ReviewSummary = serde_json::from_slice(&std::fs::read(&summary)?)?;
+        anyhow::ensure!(
+            review.unreviewed == 0
+                && review.kept + review.changed == items.len()
+                && review.total == items.len() + review.dropped,
+            "incomplete review cannot be scored"
+        );
+        let checksums = std::fs::read_to_string(dir.join("CHECKSUMS.txt"))?;
+        for file in [stream_path, &path, &summary] {
+            let hash = crate::manifest::sha256_hex(&std::fs::read(file)?);
+            let name = file
+                .file_name()
+                .and_then(|v| v.to_str())
+                .unwrap_or_default();
+            anyhow::ensure!(
+                checksums
+                    .lines()
+                    .any(|line| line == format!("{hash}  {name}")),
+                "review checksum mismatch for {name}"
+            );
+        }
+    }
+    Ok(Some(items))
 }

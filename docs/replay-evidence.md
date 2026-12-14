@@ -33,6 +33,20 @@ vector indexes or owner mappings. Keep an independent provisioning record.
 This comparison applies to the event-backed arms. Use the primary metrics
 and stopping rules frozen for the track.
 
+## Freezing team review
+
+Export a fresh review sheet with the team tooling. It includes the asker,
+all candidates (including the private leaver note), author, timestamp,
+channel, scope and directed edges. Keep synthetic private fixtures within
+the review group. Complete every decision before importing a frozen set.
+The importer checks the original context, item membership, authorized
+gold, edge endpoints and hard negatives. Drop and replace items requiring a
+different graph. Partial exports can be saved for further review. A partial
+summary blocks scoring. Keep the stream, gold, summary and checksum file
+together. Scoring verifies the approved questions, answers and checksums
+when a review summary is present. A generated set without a review
+summary remains exploratory.
+
 ## Reading the evidence
 
 - Each system retains every replicate. The headline rows use replicate zero.
