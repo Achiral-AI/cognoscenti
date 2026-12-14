@@ -14,7 +14,7 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-pub const COLUMNS: [&str; 9] = [
+pub const COLUMNS: [&str; 12] = [
     "id",
     "scenario",
     "question",
@@ -24,6 +24,9 @@ pub const COLUMNS: [&str; 9] = [
     "hard_negatives",
     "reviewer_decision",
     "reviewer_notes",
+    "asking_actor",
+    "all_candidates",
+    "directed_edges",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +93,12 @@ pub fn export_review_csv(batch: &TeamBatch) -> String {
             .collect::<Vec<_>>()
             .join("\n")
     };
+    let events: HashMap<_, _> = batch.stream.events().map(|e| (&e.id, e)).collect();
+    let askers: HashMap<_, _> = batch
+        .stream
+        .questions()
+        .map(|q| (&q.id, &q.asked_by))
+        .collect();
     let mut w = csv::Writer::from_writer(Vec::new());
     w.write_record(COLUMNS).expect("write to memory");
     for item in &batch.items {
@@ -103,6 +112,27 @@ pub fn export_review_csv(batch: &TeamBatch) -> String {
             &item.hard_negatives.join(";"),
             "",
             "",
+            &serde_json::to_string(&askers[&item.question_id]).unwrap(),
+            &item
+                .event_ids
+                .iter()
+                .map(|id| {
+                    let e = events[id];
+                    format!(
+                        "{} | {} | {:?}/{} | {} | {:?}/{} | {}",
+                        id,
+                        e.timestamp,
+                        e.actor.kind,
+                        e.actor.id,
+                        e.source,
+                        e.scope.kind,
+                        e.scope.id,
+                        e.content
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            &serde_json::to_string(&item.gold_edges).unwrap(),
         ])
         .expect("write to memory");
     }
@@ -187,6 +217,10 @@ pub fn import_review(items: &[TeamItem], csv_text: &str) -> Result<ReviewImport>
                 {
                     bail!("review row {id}: evidence {bad} is not an event of this item");
                 }
+                if row.question.trim().is_empty() || row.gold_answer.trim().is_empty() {
+                    bail!("review row {id}: missing question or answer")
+                }
+                validate_evidence(item, &row.gold_evidence)?;
                 summary.changed += 1;
                 summary.question_edits += usize::from(q);
                 summary.answer_edits += usize::from(a);
@@ -254,6 +288,111 @@ pub fn apply_review(batch: &TeamBatch, review: &ReviewImport) -> TeamBatch {
         },
         items,
     }
+}
+
+fn validate_evidence(item: &TeamItem, gold: &[String]) -> Result<()> {
+    let ids: HashSet<_> = gold.iter().collect();
+    anyhow::ensure!(
+        !ids.is_empty()
+            && ids.len() == gold.len()
+            && gold.iter().all(|id| item.event_ids.contains(id)),
+        "invalid evidence in {}",
+        item.id
+    );
+    anyhow::ensure!(
+        item.hard_negatives
+            .iter()
+            .all(|id| !ids.contains(id) && item.event_ids.contains(id)),
+        "overlapping or missing hard negative in {}",
+        item.id
+    );
+    anyhow::ensure!(
+        item.gold_edges
+            .iter()
+            .all(|edge| ids.contains(&edge.from) && ids.contains(&edge.to) && edge.from != edge.to),
+        "stale directed edge in {}",
+        item.id
+    );
+    if item.scenario == super::Scenario::Lineage {
+        anyhow::ensure!(!item.gold_edges.is_empty(), "missing lineage edges")
+    } else {
+        anyhow::ensure!(gold.len() == 1, "expected one gold event for {}", item.id)
+    }
+    Ok(())
+}
+
+pub fn validate_batch(stream: &crate::stream::Stream, items: &[TeamItem]) -> Result<()> {
+    let qs: HashMap<_, _> = stream.questions().map(|q| (&q.id, q)).collect();
+    let events: HashMap<_, _> = stream.events().map(|e| (&e.id, e)).collect();
+    let mut seen = HashSet::new();
+    anyhow::ensure!(
+        !items.is_empty() && items.len() == qs.len() && qs.len() == stream.questions().count(),
+        "question set differs from reviewed gold"
+    );
+    for item in items {
+        let q = qs
+            .get(&item.question_id)
+            .context("missing approved question")?;
+        anyhow::ensure!(
+            seen.insert(&q.id)
+                && q.query == item.question
+                && q.gold_answer.as_ref() == Some(&item.gold_answer)
+                && q.gold_event_ids == item.gold_evidence
+                && super::Scenario::from_question_id(&q.id) == Some(item.scenario),
+            "question or answer differs from review for {}",
+            item.id
+        );
+        validate_evidence(item, &item.gold_evidence)?;
+        anyhow::ensure!(
+            item.event_ids.iter().all(|id| events.contains_key(id))
+                && item
+                    .gold_evidence
+                    .iter()
+                    .all(|id| crate::is_authorized(&q.asked_by, &events[id].scope)),
+            "missing candidate or inaccessible gold in {}",
+            item.id
+        );
+    }
+    Ok(())
+}
+
+/// Bind decisions to the original blind review context before freezing.
+pub fn freeze(batch: &TeamBatch, csv_text: &str) -> Result<(TeamBatch, ReviewSummary)> {
+    validate_batch(&batch.stream, &batch.items)?;
+    let review = import_review(&batch.items, csv_text)?;
+    anyhow::ensure!(
+        review.summary.unreviewed == 0,
+        "incomplete review cannot be frozen"
+    );
+    let original = export_review_csv(batch);
+    let expected: HashMap<_, _> = csv::Reader::from_reader(original.as_bytes())
+        .records()
+        .map(|r| {
+            let r = r.unwrap();
+            (r[0].to_string(), r)
+        })
+        .collect();
+    let mut reader = csv::Reader::from_reader(csv_text.as_bytes());
+    let headers = reader.headers()?.clone();
+    anyhow::ensure!(
+        headers.iter().collect::<HashSet<_>>().len() == headers.len(),
+        "duplicate review columns"
+    );
+    for row in reader.records() {
+        let row = row?;
+        let get = |name: &str| &row[headers.iter().position(|v| v == name).unwrap()];
+        let original = &expected[get("id")];
+        for i in [1, 5, 6, 9, 10, 11] {
+            anyhow::ensure!(
+                get(COLUMNS[i]) == &original[i],
+                "review context changed for {}",
+                get("id")
+            )
+        }
+    }
+    let approved = apply_review(batch, &review);
+    validate_batch(&approved.stream, &approved.items)?;
+    Ok((approved, review.summary))
 }
 
 #[cfg(test)]
@@ -381,27 +520,48 @@ mod tests {
     }
 
     #[test]
-    fn a_changed_evidence_list_reaches_the_stream_question() {
+    fn freeze_rejects_stale_edges_conflicting_negatives_and_incomplete_decisions() {
         let b = batch();
-        let item = b
+        let i = b
             .items
             .iter()
-            .position(|i| i.gold_evidence.len() > 1 && i.event_ids.len() > 2)
+            .position(|item| !item.gold_edges.is_empty())
             .unwrap();
-        let keep_first = b.items[item].gold_evidence[0].clone();
-        let text = reviewed(&b, |i, c| {
-            if i == item {
+        let csv = reviewed(&b, |n, c| {
+            if n == i {
                 set(c, "reviewer_decision", "change");
-                set(c, "gold_evidence", &keep_first);
+                set(c, "gold_evidence", &b.items[i].gold_evidence[0]);
             }
         });
-        let out = apply_review(&b, &import_review(&b.items, &text).unwrap());
-        let q = out
-            .stream
-            .questions()
-            .find(|q| q.id == b.items[item].question_id)
+        assert!(import_review(&b.items, &csv).is_err());
+        let other = b
+            .items
+            .iter()
+            .find(|item| !item.hard_negatives.is_empty())
             .unwrap();
-        assert_eq!(q.gold_event_ids, vec![keep_first]);
+        assert!(validate_evidence(other, &other.hard_negatives).is_err());
+        assert!(freeze(&b, &export_review_csv(&b)).is_err());
+        let stale = reviewed(&b, |_, c| {
+            set(c, "reviewer_decision", "keep");
+            set(c, "all_candidates", "changed")
+        });
+        assert!(freeze(&b, &stale).is_err());
+        let kept = reviewed(&b, |_, c| set(c, "reviewer_decision", "keep"));
+        let (out, summary) = freeze(&b, &kept).unwrap();
+        assert_eq!(summary.kept, b.items.len());
+        let mut items = out.items;
+        items[0].gold_answer = "different".into();
+        assert!(validate_batch(&out.stream, &items).is_err());
+    }
+    #[test]
+    fn export_includes_private_evidence_without_results() {
+        let b = batch();
+        let csv = export_review_csv(&b);
+        for event in b.stream.events() {
+            assert!(csv.contains(&event.content.replace('"', "\"\"")))
+        }
+        assert!(csv.contains("asking_actor") && csv.contains("directed_edges"));
+        assert!(!csv.contains("retrieved_ids"));
     }
 
     #[test]

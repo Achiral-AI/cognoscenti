@@ -14,6 +14,10 @@ pub struct RunManifest {
     pub generated_at: DateTime<Utc>,
     pub seed: u64,
     pub cognoscenti_commit: Option<String>,
+    #[serde(default)]
+    pub checkout_commit: Option<String>,
+    #[serde(default)]
+    pub executable_sha256: Option<String>,
     pub dataset_path: String,
     pub dataset_sha256: String,
     pub item_count: usize,
@@ -33,6 +37,8 @@ impl RunManifest {
             generated_at: Utc::now(),
             seed,
             cognoscenti_commit: current_commit(),
+            checkout_commit: checkout_commit(),
+            executable_sha256: Some(executable_hash()?),
             dataset_path: dataset_path.to_string(),
             dataset_sha256: sha256_file(dataset_path)?,
             item_count,
@@ -64,10 +70,12 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", hasher.finalize())
 }
 
-/// The Cognoscenti commit a run was built from, when run inside a git
-/// checkout. `None` outside one (e.g. a packaged release) rather than a
-/// placeholder SHA.
+/// Embedded at compile time. A packaged source tree may have no Git metadata.
 pub fn current_commit() -> Option<String> {
+    option_env!("COGNOSCENTI_BUILD_COMMIT").map(str::to_string)
+}
+
+pub fn checkout_commit() -> Option<String> {
     let output = Command::new("git")
         .args(["rev-parse", "HEAD"])
         .output()
@@ -79,6 +87,92 @@ pub fn current_commit() -> Option<String> {
     Some(sha.trim().to_string())
 }
 
+pub fn executable_hash() -> Result<String> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(std::env::current_exe()?)?;
+    let mut digest = Sha256::new();
+    let mut buf = [0; 65536];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        digest.update(&buf[..n]);
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Provenance {
+    pub checkout_commit: Option<String>,
+    pub executable_sha256: String,
+    pub gold_sha256: Option<String>,
+    pub generator_seed: Option<u64>,
+    pub config_sha256: String,
+    pub controls_sha256: String,
+}
+impl Provenance {
+    pub fn capture(
+        config: &crate::runner::BenchmarkConfig,
+        path: &str,
+        requested: &Option<crate::results::RetrievalSetting>,
+    ) -> Result<Self> {
+        let gold = Path::new(path).with_file_name("items.jsonl");
+        let gold_sha256 = if gold.try_exists()? {
+            Some(sha256_hex(&std::fs::read(gold)?))
+        } else {
+            None
+        };
+        let stream = std::fs::read_to_string(path)?;
+        let generator_seed = stream
+            .lines()
+            .take_while(|line| line.starts_with('#'))
+            .flat_map(str::split_whitespace)
+            .find_map(|part| part.strip_prefix("seed=")?.parse().ok());
+        // Positive list only. Never hash API keys, credential files or endpoint URLs.
+        let flags: Vec<_> = [
+            "SETTLE_MS",
+            "CONFIRM_MS",
+            "USE_FEEDBACK",
+            "AGENT_WRITE_TIME",
+            "ORG_ROUTE_FIRST",
+            "INCLUDE_ORGANIZATION",
+            "REQUEST_INTERVAL_MS",
+            "MAX_RETRIES",
+            "RETRY_BASE_MS",
+            "RETRY_CAP_MS",
+        ]
+        .into_iter()
+        .map(|k| (k, std::env::var(format!("COGNOSCENTI_ACHIRAL_{k}")).ok()))
+        .collect();
+        let controls = serde_json::json!([
+            config.systems,
+            config.top_k,
+            config.seed,
+            config.replicates,
+            config.cycles,
+            config.recency_half_life_days,
+            config.bounded_window_size,
+            config.calibration_bins,
+            config.skip_user_scope,
+            flags
+        ]);
+        Ok(Self {
+            checkout_commit: checkout_commit(),
+            executable_sha256: executable_hash()?,
+            gold_sha256,
+            generator_seed,
+            controls_sha256: sha256_hex(&serde_json::to_vec(&controls)?),
+            config_sha256: sha256_hex(&serde_json::to_vec(&(controls, requested))?),
+        })
+    }
+    pub fn identity(&self) -> Result<String> {
+        Ok(sha256_hex(&serde_json::to_vec(&(
+            &self.executable_sha256,
+            &self.gold_sha256,
+            &self.config_sha256,
+        ))?))
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

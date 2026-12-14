@@ -153,7 +153,15 @@ pub fn rebuild_cohort(input: &RebuildInput<'_>) -> Result<RunFile> {
         );
     }
 
+    // Offline import accepts historical pass-only logs, never as live resume input.
+    let fingerprint = input
+        .log_text
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .and_then(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .and_then(|r| r["run"]["fingerprint"].as_str().map(str::to_owned));
     let identity = RunIdentity {
+        fingerprint,
         system: input.system.to_string(),
         stream_sha256: input.stream_sha256.to_string(),
         top_k: input.top_k,
@@ -241,6 +249,7 @@ pub fn rebuild_cohort(input: &RebuildInput<'_>) -> Result<RunFile> {
             replicates,
             questions: questions.len(),
             cognoscenti_commit: None,
+            provenance: None,
             skip_user_scope: input.skip_user_scope,
             not_run: not_run_by_category(&dropped),
             limits,
@@ -332,6 +341,7 @@ mod tests {
 
     fn identity(sha: &str) -> RunIdentity {
         RunIdentity {
+            fingerprint: None,
             system: "achiral".into(),
             stream_sha256: sha.into(),
             top_k: 3,
@@ -350,6 +360,7 @@ mod tests {
                 key_id: Some(format!("k{r}")),
             };
             let finished = LogRecord::Finished {
+                audit: None,
                 run: identity(sha),
                 replicate: r,
                 key_id: Some(format!("k{r}")),

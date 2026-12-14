@@ -164,11 +164,19 @@ pub(crate) fn post_raw(
     extra_headers: &[(&str, String)],
     payload: &Value,
 ) -> Result<RawResponse> {
+    request_raw(url, api_key, extra_headers, Some(payload))
+}
+pub(crate) fn request_raw(
+    url: &str,
+    api_key: Option<&str>,
+    extra_headers: &[(&str, String)],
+    payload: Option<&Value>,
+) -> Result<RawResponse> {
     let mut command = Command::new("curl");
     command
         .arg("-sS")
         .arg("-X")
-        .arg("POST")
+        .arg(if payload.is_some() { "POST" } else { "GET" })
         .arg("-H")
         .arg("Content-Type: application/json");
 
@@ -182,11 +190,12 @@ pub(crate) fn post_raw(
         command.arg("-H").arg(format!("{name}: {value}"));
     }
 
+    if let Some(body) = payload {
+        command.arg("-d").arg(body.to_string());
+    }
     let output = command
         .arg("-w")
         .arg(STATUS_MARKER)
-        .arg("-d")
-        .arg(payload.to_string())
         .arg(url)
         .output()
         .with_context(|| "failed to run curl for stream adapter request")?;
@@ -262,7 +271,32 @@ impl MemorySystem for HttpStreamSystem {
         let payload = retrieve_payload(query, actor, now, top_k);
         let response = run_json_post(&self.retrieve_url, self.api_key.as_deref(), &[], &payload)
             .unwrap_or_else(|err| panic!("{} retrieve failed: {err:#}", self.name));
-        parse_retrieve_items(&response)
+        let Some(rows) = response["results"].as_array() else {
+            return vec![RetrievedItem {
+                sources: vec![],
+                text: None,
+                score: 0.,
+            }];
+        };
+        let mut items = parse_retrieve_items(&response);
+        let invalid = rows
+            .iter()
+            .filter(|r| {
+                r.get("sources").is_some_and(|s| {
+                    s.as_array()
+                        .is_none_or(|ids| ids.iter().any(|v| !v.is_string()))
+                })
+            })
+            .count();
+        items.resize(
+            invalid + rows.len(),
+            RetrievedItem {
+                sources: vec![],
+                text: None,
+                score: 0.,
+            },
+        );
+        items
     }
 }
 

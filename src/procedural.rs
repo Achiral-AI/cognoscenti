@@ -534,6 +534,7 @@ mod tests {
             tokens_injected: tokens,
             scored_candidates: Vec::new(),
             gap_disclosure: None,
+            audit: None,
         }
     }
 

@@ -42,6 +42,26 @@ fn a_team_stream_with_its_items_file_is_scored_with_the_team_metrics() {
     let file = replay(&stream, &dir.join("out.json"));
 
     let team = &file.systems[0].team;
+    assert_eq!(
+        team.iter()
+            .find(|m| m.name == "lineage edge recall")
+            .unwrap()
+            .stat
+            .n,
+        config.lineage
+    );
+    let prov = file.run.provenance.as_ref().unwrap();
+    assert_eq!(prov.generator_seed, Some(0));
+    assert!(prov.gold_sha256.is_some());
+    let rep = &file.systems[0].audits[0];
+    assert_eq!(&rep.team, team);
+    assert_eq!(
+        rep.results
+            .iter()
+            .filter(|r| !r.audit.as_ref().unwrap().edges.is_empty())
+            .count(),
+        config.lineage
+    );
     let names: Vec<&str> = team.iter().map(|t| t.name.as_str()).collect();
     for expected in [
         "supersession correctness",
@@ -112,5 +132,53 @@ fn the_report_lists_the_team_metrics_only_when_a_run_has_them() {
     assert!(!std::fs::read_to_string(index)
         .unwrap()
         .contains("Team memory"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn imported_team_stream_requires_the_complete_review_bundle() {
+    use cognoscenti::manifest::sha256_hex;
+    use cognoscenti::team::{items_beside_stream, ReviewSummary, REVIEW_HEADER};
+
+    let dir = tmp("review-bundle");
+    let config = TeamConfig::first_batch(0);
+    let batch = generate_team(&config);
+    let stream = dir.join("stream.jsonl");
+    let gold = dir.join("items.jsonl");
+    let summary = dir.join("review-summary.json");
+    let load = || items_beside_stream(&stream, &batch.stream);
+    std::fs::write(
+        &stream,
+        format!("# seed=0\n\n{REVIEW_HEADER}\n{}", to_jsonl(&batch, &config)),
+    )
+    .unwrap();
+    std::fs::write(&gold, items_to_jsonl(&batch.items)).unwrap();
+    assert!(load()
+        .unwrap_err()
+        .to_string()
+        .contains("review-summary.json"));
+    let review = ReviewSummary {
+        kept: batch.items.len(),
+        total: batch.items.len(),
+        ..Default::default()
+    };
+    std::fs::write(&summary, serde_json::to_vec(&review).unwrap()).unwrap();
+    assert!(load().is_err());
+    let checksums: String = ["stream.jsonl", "items.jsonl", "review-summary.json"]
+        .iter()
+        .map(|name| {
+            let hash = sha256_hex(&std::fs::read(dir.join(name)).unwrap());
+            format!("{hash}  {name}\n")
+        })
+        .collect();
+    std::fs::write(dir.join("CHECKSUMS.txt"), checksums).unwrap();
+    assert_eq!(load().unwrap().unwrap().len(), batch.items.len());
+    std::fs::write(&gold, format!("{}\n", items_to_jsonl(&batch.items))).unwrap();
+    assert!(load()
+        .unwrap_err()
+        .to_string()
+        .contains("checksum mismatch"));
+    std::fs::remove_file(&gold).unwrap();
+    assert!(load().unwrap_err().to_string().contains("items.jsonl"));
     std::fs::remove_dir_all(&dir).unwrap();
 }

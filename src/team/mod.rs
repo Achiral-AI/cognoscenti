@@ -14,6 +14,7 @@ pub mod score;
 
 use crate::stream::Stream;
 use serde::{Deserialize, Serialize};
+use std::io::{BufRead, BufReader};
 
 pub use generate::{generate_team, items_from_jsonl, items_to_jsonl, to_jsonl, TeamConfig};
 pub use review::{apply_review, export_review_csv, import_review, ReviewSummary};
@@ -98,16 +99,35 @@ pub struct TeamBatch {
     pub items: Vec<TeamItem>,
 }
 
-/// The reviewed items that sit beside a team stream (`items.jsonl` in the
-/// same directory), or `None` when there is no such file or the stream holds
-/// no team question. Any other stream is left alone.
+/// Emitted by the review importer, after the optional seed line.
+pub const REVIEW_HEADER: &str =
+    "# Reviewed batch; see review-summary.json for what review changed.";
+
+/// Team streams exported by the reviewer require the entire frozen batch.
+/// Exploratory streams can still omit the item file and skip team metrics.
 pub fn items_beside_stream(
     stream_path: &std::path::Path,
     stream: &Stream,
 ) -> anyhow::Result<Option<Vec<TeamItem>>> {
-    if !stream
-        .questions()
-        .any(|q| Scenario::from_question_id(&q.id).is_some())
+    let mut reviewed = false;
+    for line in BufReader::new(std::fs::File::open(stream_path)?).lines() {
+        let line = line?;
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if !line.starts_with('#') {
+            break;
+        }
+        if line == REVIEW_HEADER {
+            reviewed = true;
+            break;
+        }
+    }
+    if !reviewed
+        && !stream
+            .questions()
+            .any(|q| Scenario::from_question_id(&q.id).is_some())
     {
         return Ok(None);
     }
@@ -115,8 +135,40 @@ pub fn items_beside_stream(
         return Ok(None);
     };
     let path = dir.join("items.jsonl");
-    if !path.is_file() {
+    let summary = dir.join("review-summary.json");
+    let has_summary = summary.try_exists()?;
+    anyhow::ensure!(
+        !reviewed || has_summary,
+        "reviewed stream requires review-summary.json"
+    );
+    if !path.try_exists()? {
+        anyhow::ensure!(!has_summary, "reviewed stream requires items.jsonl");
         return Ok(None);
     }
-    Ok(Some(items_from_jsonl(&std::fs::read_to_string(&path)?)?))
+    let items = items_from_jsonl(&std::fs::read_to_string(&path)?)?;
+    review::validate_batch(stream, &items)?;
+    if has_summary {
+        let review: ReviewSummary = serde_json::from_slice(&std::fs::read(&summary)?)?;
+        anyhow::ensure!(
+            review.unreviewed == 0
+                && review.kept + review.changed == items.len()
+                && review.total == items.len() + review.dropped,
+            "incomplete review cannot be scored"
+        );
+        let checksums = std::fs::read_to_string(dir.join("CHECKSUMS.txt"))?;
+        for file in [stream_path, &path, &summary] {
+            let hash = crate::manifest::sha256_hex(&std::fs::read(file)?);
+            let name = file
+                .file_name()
+                .and_then(|v| v.to_str())
+                .unwrap_or_default();
+            anyhow::ensure!(
+                checksums
+                    .lines()
+                    .any(|line| line == format!("{hash}  {name}")),
+                "review checksum mismatch for {name}"
+            );
+        }
+    }
+    Ok(Some(items))
 }
