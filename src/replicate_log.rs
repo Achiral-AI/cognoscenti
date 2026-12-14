@@ -197,12 +197,15 @@ pub fn prepare_resume(path: &Path, text: &str) -> Result<()> {
     }
     let cut = text.rfind('\n').map_or(0, |i| i + 1);
     let tail = &text[cut..];
-    let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
+    // On Windows append-only access cannot truncate an interrupted write.
+    use std::io::{Seek, SeekFrom};
+    let mut file = std::fs::OpenOptions::new().write(true).open(path)?;
     anyhow::ensure!(
         file.metadata()?.len() == text.len() as u64,
         "log changed during resume"
     );
     if tail.trim().is_empty() || serde_json::from_str::<LogRecord>(tail).is_ok() {
+        file.seek(SeekFrom::End(0))?;
         file.write_all(b"\n")?
     } else {
         file.set_len(cut as u64)?
