@@ -2150,6 +2150,7 @@ mod tests {
             replicates: 3,
             questions: 24,
             cognoscenti_commit: Some("0123456789abcdef".into()),
+            provenance: None,
             skip_user_scope: true,
             not_run: vec![crate::results::NotRun {
                 category: "owner".into(),
@@ -2173,6 +2174,7 @@ mod tests {
                     tokens_injected: 30,
                     scored_candidates: vec![],
                     gap_disclosure: None,
+                    audit: None,
                 });
             }
         }
@@ -2435,7 +2437,7 @@ mod tests {
         assert!(!html.contains("0123456789abcdef"), "commit is shortened");
         assert!(html.contains("owner 5"), "not-run trials are listed");
         assert!(html.contains("whitespace-separated words"));
-        assert!(html.contains("read path only"));
+        assert!(html.contains("write usage is recorded separately"));
         assert_eq!(html.matches("<svg").count(), html.matches("</svg>").count());
     }
 

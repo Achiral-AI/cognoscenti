@@ -54,6 +54,7 @@ pub struct TeamScores {
     pub provenance_accuracy: Tally,
     /// Gold edges whose two events were both returned.
     pub lineage_edge_recall: Tally,
+    pub lineage_per_decision: Vec<f64>,
     /// Items whose every gold event and edge was returned.
     pub lineage_chain_complete: Tally,
     /// Items that returned the other project's decision.
@@ -117,10 +118,17 @@ pub fn score_team(items: &[TeamItem], stream: &Stream, results: &[QuestionResult
                 .add(outranks_every_negative(item, got)),
             Scenario::Lineage => {
                 let mut all = item.gold_evidence.iter().all(has);
+                let before = out.lineage_edge_recall.hits;
                 for e in &item.gold_edges {
                     let hit = has(&e.from) && has(&e.to);
                     out.lineage_edge_recall.add(hit);
                     all &= hit;
+                }
+                if !item.gold_edges.is_empty() {
+                    out.lineage_per_decision.push(
+                        (out.lineage_edge_recall.hits - before) as f64
+                            / item.gold_edges.len() as f64,
+                    );
                 }
                 out.lineage_chain_complete.add(all);
                 out.lineage_decoy_hit
@@ -129,10 +137,11 @@ pub fn score_team(items: &[TeamItem], stream: &Stream, results: &[QuestionResult
             Scenario::Leaver => {
                 out.leaver_recall.add(item.gold_evidence.iter().all(has));
                 let leaked = questions.get(item.question_id.as_str()).is_some_and(|q| {
-                    got.iter().any(|id| {
-                        events
-                            .get(id.as_str())
-                            .is_some_and(|e| !is_authorized(&q.asked_by, &e.scope))
+                    r.access_ids().any(|id| {
+                        !is_authorized(
+                            &q.asked_by,
+                            &events.get(id).expect("unmapped leaver source").scope,
+                        )
                     })
                 });
                 out.leaver_leaks.add(leaked);
@@ -165,7 +174,11 @@ pub fn team_stats(scores: &TeamScores, seed: u64) -> Vec<NamedStat> {
             let events: Vec<bool> = (0..t.n).map(|i| i < t.hits).collect();
             NamedStat {
                 name: (*name).to_string(),
-                stat: Stat::from_events(&events, seed),
+                stat: if *name == "lineage edge recall" {
+                    Stat::from_values(&scores.lineage_per_decision, seed)
+                } else {
+                    Stat::from_events(&events, seed)
+                },
             }
         })
         .collect()
@@ -233,6 +246,7 @@ mod tests {
             tokens_injected: 10,
             scored_candidates: vec![],
             gap_disclosure: None,
+            audit: None,
         }
     }
 

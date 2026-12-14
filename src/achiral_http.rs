@@ -72,6 +72,7 @@ pub struct AchiralHttpSystem {
     /// The server's `retrieval` object from this system's first retrieve,
     /// once it matched the request.
     retrieval_echo: Option<Value>,
+    observation: crate::audit::Observation,
     /// Whether `use_feedback` sends reinforce calls
     /// (`COGNOSCENTI_ACHIRAL_USE_FEEDBACK=1`).
     use_feedback: bool,
@@ -383,7 +384,7 @@ impl RetrievalOverride {
     /// requested. An error means the deployment did not use the setting, so
     /// anything it returned would be filed under the wrong label.
     pub fn check_echo(&self, response: &Value) -> Result<Option<Value>> {
-        if !self.is_active() {
+        if !self.is_active() && response.get("retrieval").is_none() {
             return Ok(None);
         }
         let echoed = response
@@ -488,6 +489,7 @@ impl AchiralHttpSystem {
             retry: RetryPolicy::from_env()?,
             retrieval: RetrievalOverride::from_env()?,
             retrieval_echo: None,
+            observation: Default::default(),
             use_feedback: use_feedback_enabled(
                 std::env::var("COGNOSCENTI_ACHIRAL_USE_FEEDBACK")
                     .ok()
@@ -1249,20 +1251,140 @@ fn run_json_post(
 }
 
 impl AchiralHttpSystem {
-    /// Stops the run when the first retrieve shows the server did not use the
-    /// requested retrieval settings.
     fn verify_retrieval(&mut self, response: &Value) {
-        if self.retrieval_echo.is_some() {
+        // Agent memory has a separate, synchronous endpoint with no org retrieval settings.
+        if response["scope"] == "agent" {
             return;
         }
-        self.retrieval_echo = self
+        let echo = self
             .retrieval
             .check_echo(response)
-            .unwrap_or_else(|err| panic!("achiral retrieval settings not honoured: {err:#}"));
+            .expect("invalid server settings");
+        let Some(echo) = echo else {
+            // Unscored adapter calls may target a standard server. Scored runs also
+            // require the verified write ledger and a complete, consistent echo.
+            if self.retrieval_echo.is_some() || response["object"] == "memory.search_result" {
+                self.observation.errors += 1;
+            }
+            return;
+        };
+        let settings = safe_settings(&echo);
+        if let Some(previous) = &self.retrieval_echo {
+            assert_eq!(
+                previous, &settings,
+                "retrieval settings changed during replay"
+            )
+        }
+        self.retrieval_echo = Some(settings);
+    }
+    fn usage(&self, before: bool) -> Result<crate::audit::Usage> {
+        let url = format!("{}/v1/memory/write-usage", self.base_url);
+        let value = retry_loop(
+            &self.retry,
+            || crate::http_stream::request_raw(&url, self.api_key.as_deref(), &[], None),
+            |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
+            rand::random::<f64>,
+        )?;
+        let usage: crate::audit::Usage =
+            serde_json::from_value(value).context("missing evaluation write evidence")?;
+        usage.verify(before)?;
+        Ok(usage)
+    }
+}
+
+fn safe_settings(echo: &Value) -> Value {
+    let mut settings = json!({});
+    for key in [
+        "mode",
+        "apiCommit",
+        "activationNoiseScale",
+        "memoryConsolidation",
+        "alpha",
+        "graphDiscoveryWeight",
+        "fanFunction",
+        "goalCues",
+        "authorizationOrder",
+        "retrievalThreshold",
+        "utilityWeight",
+        "stopConfidence",
+        "stopActivation",
+        "expansionRounds",
+        "phase2Edges",
+        "temporalPlan",
+        "activationWeightScale",
+        "activationRangeWeight",
+        "keywordCandidates",
+    ] {
+        if let Some(value) = echo.get(key) {
+            settings[key] = value.clone();
+        }
+    }
+    settings
+}
+impl crate::audit::Observation {
+    pub(crate) fn record(&mut self, response: &Value) {
+        let Some(items) = response["data"].as_array() else {
+            self.missing += 1;
+            return;
+        };
+        for item in items {
+            // Internal document identifiers cannot serve as evidence even if the string happens to match.
+            let Some(id) = item["metadata"]["cognoscenti_event_id"].as_str() else {
+                if item["id"].is_string() {
+                    self.raw_ids.push("\0unmapped".into())
+                } else {
+                    self.missing += 1
+                }
+                continue;
+            };
+            self.raw_ids.push(id.into());
+            if let Some(text) = item["content"].as_str() {
+                self.text.insert(id.into(), text.into());
+            }
+        }
+        let evaluation = &response["evaluation"];
+        self.errors += evaluation["failedCollections"].as_u64().unwrap_or(0) as usize;
+        for (key, pool) in [
+            ("visiblePool", &mut self.visible),
+            ("eligiblePool", &mut self.eligible),
+        ] {
+            if let Some(ids) = evaluation[key].as_array() {
+                pool.extend(ids.iter().filter_map(|id| id.as_str().map(str::to_string)));
+            }
+        }
+        if let Some(stats) = response["traversal"].as_object() {
+            for (key, count) in stats {
+                if let Some(n) = count.as_u64() {
+                    *self.traversal.entry(key.clone()).or_default() += n;
+                }
+            }
+        }
     }
 }
 
 impl MemorySystem for AchiralHttpSystem {
+    fn observation(&mut self) -> crate::audit::Observation {
+        std::mem::take(&mut self.observation)
+    }
+    fn check_empty(&self) -> Result<()> {
+        self.usage(true)?;
+        Ok(())
+    }
+    fn write_usage(&self) -> Result<Option<crate::audit::Usage>> {
+        let usage = self.usage(false)?;
+        let settings = self
+            .retrieval_echo
+            .as_ref()
+            .context("missing server-confirmed evaluation settings")?;
+        anyhow::ensure!(
+            settings["apiCommit"] == usage.evaluation.api_commit
+                && settings["mode"].is_string()
+                && settings["activationNoiseScale"].is_number()
+                && settings["memoryConsolidation"].is_boolean(),
+            "unconfirmed evaluation configuration"
+        );
+        Ok(Some(usage))
+    }
     fn name(&self) -> &str {
         "achiral"
     }
@@ -1272,6 +1394,7 @@ impl MemorySystem for AchiralHttpSystem {
     }
 
     fn ingest(&mut self, event: &StreamEvent) {
+        let started = std::time::Instant::now();
         let resolved_id = resolve_user_scope_id(&event.scope, &self.user_member_ids)
             .unwrap_or_else(|err| panic!("{err:#}"));
         let resolved_scope = Scope {
@@ -1315,6 +1438,9 @@ impl MemorySystem for AchiralHttpSystem {
         if matches!(event.scope.kind, ScopeKind::Org | ScopeKind::User) {
             if let Some(business_event_id) = parse_business_event_id(&response) {
                 self.unconfirmed_business_event_ids.push(business_event_id);
+                self.observation.pending_since.push(started);
+            } else {
+                self.observation.errors += 1;
             }
         }
     }
@@ -1373,6 +1499,12 @@ impl MemorySystem for AchiralHttpSystem {
         });
         // An unconfirmed event is absent from the store, so a question
         // asked now would be scored as a miss the system did not earn.
+        self.observation.confirmed_after_us = self
+            .observation
+            .pending_since
+            .drain(..)
+            .map(|start| start.elapsed().as_micros() as u64)
+            .collect();
         confirm_all_written(&still_unconfirmed, self.confirm_ms)
             .unwrap_or_else(|err| panic!("{err:#}"));
     }
@@ -1432,10 +1564,22 @@ impl MemorySystem for AchiralHttpSystem {
             .or_else(|| self.api_key.clone());
         let mut routes = Vec::new();
         for url in urls {
-            let response = run_json_post(&self.retry, &url, key.as_deref(), &headers, &payload)
-                .unwrap_or_else(|err| panic!("achiral retrieve failed: {err:#}"));
+            let mut attempts = 0;
+            let response = retry_loop(
+                &self.retry,
+                || {
+                    attempts += 1;
+                    throttle_requests();
+                    post_raw(&url, key.as_deref(), &headers, &payload)
+                },
+                |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
+                rand::random::<f64>,
+            )
+            .unwrap_or_else(|err| panic!("achiral retrieve failed: {err:#}"));
+            self.observation.retries += attempts - 1;
             self.verify_retrieval(&response);
             self.server_ids.extend(parse_server_ids(&response));
+            self.observation.record(&response);
             routes.push(parse_recall_response(&response));
         }
         interleave_routes(routes, top_k)
@@ -2165,6 +2309,7 @@ mod tests {
             retry: RetryPolicy::default(),
             retrieval: RetrievalOverride::default(),
             retrieval_echo: None,
+            observation: Default::default(),
             use_feedback: false,
             agent_write_time: false,
             org_route_first: false,
@@ -2195,6 +2340,7 @@ mod tests {
             retry: RetryPolicy::default(),
             retrieval: RetrievalOverride::default(),
             retrieval_echo: None,
+            observation: Default::default(),
             use_feedback: false,
             agent_write_time: false,
             org_route_first: false,
@@ -2225,6 +2371,7 @@ mod tests {
             retry: RetryPolicy::default(),
             retrieval: RetrievalOverride::default(),
             retrieval_echo: None,
+            observation: Default::default(),
             use_feedback: false,
             agent_write_time: false,
             org_route_first: false,
@@ -2605,7 +2752,22 @@ mod tests {
     }
 
     #[test]
-    fn an_inactive_override_checks_nothing_and_records_nothing() {
+    fn defaults_keep_server_settings_without_dynamic_counts_or_unrelated_fields() {
+        let response = echo(
+            json!({"mode":"aggr","activationNoiseScale":0.25,"memoryConsolidation":false,"authorization":{"count":53},"extra":"hidden"}),
+        );
+        let settings = over(None, None)
+            .unwrap()
+            .check_echo(&response)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            safe_settings(&settings),
+            json!({"mode":"aggr","activationNoiseScale":0.25,"memoryConsolidation":false})
+        );
+    }
+    #[test]
+    fn an_inactive_override_without_an_echo_records_nothing() {
         let none = over(None, None).unwrap();
         assert_eq!(none.check_echo(&json!({"data": []})).unwrap(), None);
     }
@@ -3006,6 +3168,7 @@ mod tests {
             retry: RetryPolicy::default(),
             retrieval: RetrievalOverride::from_env_values(None, None).unwrap(),
             retrieval_echo: None,
+            observation: Default::default(),
             use_feedback,
             include_organization,
             agent_write_time: false,

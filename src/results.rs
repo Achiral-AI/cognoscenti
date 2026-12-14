@@ -131,8 +131,7 @@ pub struct ReplicateRow {
     pub index: usize,
     pub questions: usize,
     pub fully_recalled: usize,
-    /// Missing for a replicate loaded from the replicate log, which keeps
-    /// pass/fail only.
+    /// Historical pass-only files can lack this value.
     pub mean_recall: Option<f64>,
     pub leaked_trials: Option<usize>,
     pub leak_trials: Option<usize>,
@@ -154,6 +153,8 @@ pub struct SystemResults {
     /// stream. An older results file without the field loads as empty.
     #[serde(default)]
     pub team: Vec<NamedStat>,
+    #[serde(default)]
+    pub audits: Vec<crate::audit::Replicate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -172,6 +173,8 @@ pub struct RunInfo {
     pub replicates: usize,
     pub questions: usize,
     pub cognoscenti_commit: Option<String>,
+    #[serde(default)]
+    pub provenance: Option<crate::manifest::Provenance>,
     pub skip_user_scope: bool,
     pub not_run: Vec<NotRun>,
     pub limits: Vec<String>,
@@ -226,8 +229,8 @@ pub struct RunFile {
 /// What every report states about how far its numbers reach.
 pub fn standard_limits() -> Vec<String> {
     vec![
-        "Tokens are whitespace-separated words, not a model tokenizer's tokens.".to_string(),
-        "Tokens count what a question would inject (read path only); what ingestion costs is not measured.".to_string(),
+        "Legacy tokens count whitespace-separated words. Audited rows also include cl100k_base field counts.".to_string(),
+        "Read costs cover the query and injected evidence. Achiral write usage is recorded separately when available.".to_string(),
         "Each interval is a 95% percentile bootstrap over questions; a category under 10 questions gets no interval.".to_string(),
         "Calibration is derived from each system's ranking, not stated by the system.".to_string(),
     ]
@@ -289,6 +292,7 @@ impl SystemResults {
             tokens_by_cycle: Vec::new(),
             replicates: Vec::new(),
             team: Vec::new(),
+            audits: vec![],
         }
     }
 
@@ -565,6 +569,7 @@ mod tests {
             tokens_injected: tokens,
             scored_candidates: vec![],
             gap_disclosure: None,
+            audit: None,
         }
     }
 
@@ -581,6 +586,7 @@ mod tests {
             replicates: 1,
             questions: 4,
             cognoscenti_commit: None,
+            provenance: None,
             skip_user_scope: false,
             not_run: vec![],
             limits: standard_limits(),

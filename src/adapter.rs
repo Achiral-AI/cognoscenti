@@ -23,6 +23,15 @@ use std::collections::{HashMap, HashSet};
 
 pub trait MemorySystem {
     fn name(&self) -> &str;
+    fn observation(&mut self) -> crate::audit::Observation {
+        Default::default()
+    }
+    fn check_empty(&self) -> Result<()> {
+        Ok(())
+    }
+    fn write_usage(&self) -> Result<Option<crate::audit::Usage>> {
+        Ok(None)
+    }
     fn ingest(&mut self, event: &StreamEvent);
     /// Ranked event IDs, best first, at most `top_k` of them. `actor` is
     /// who is asking (Plan 25 adapter contract v2: `retrieve(query, actor,
@@ -156,6 +165,8 @@ pub struct RetrievedItem {
 pub struct Retrieval {
     pub scored: Vec<(String, f64)>,
     pub injected_tokens: usize,
+    pub injected_bytes: usize,
+    pub injected_cl100k: usize,
 }
 
 /// Turns items into what is scored (`docs/scoring-standard.md`): distinct
@@ -169,8 +180,19 @@ pub fn resolve_retrieval(
     top_k: usize,
     event_tokens: &dyn Fn(&str) -> Option<usize>,
 ) -> Retrieval {
+    resolve_measured(items, top_k, event_tokens, &|_| None)
+}
+fn resolve_measured(
+    items: Vec<RetrievedItem>,
+    top_k: usize,
+    event_tokens: &dyn Fn(&str) -> Option<usize>,
+    event_cost: &dyn Fn(&str) -> Option<(usize, usize)>,
+) -> Retrieval {
     let mut scored: Vec<(String, f64)> = Vec::new();
+    let mut seen = HashSet::new();
     let mut injected_tokens = 0usize;
+    let mut injected_bytes = 0;
+    let mut injected_cl100k = 0;
     for item in items {
         if scored.len() >= top_k {
             break;
@@ -178,9 +200,17 @@ pub fn resolve_retrieval(
         let room = top_k - scored.len();
         let mut fresh: Vec<&String> = Vec::new();
         for source in &item.sources {
-            let taken = scored.iter().any(|(id, _)| id == source) || fresh.contains(&source);
-            if !taken && fresh.len() < room {
+            if fresh.len() < room && seen.insert(source.clone()) {
                 fresh.push(source);
+            }
+        }
+        if let Some(text) = &item.text {
+            injected_bytes += text.len();
+            injected_cl100k += crate::tokens::cl100k(text)
+        } else {
+            for (bytes, n) in fresh.iter().filter_map(|id| event_cost(id)) {
+                injected_bytes += bytes;
+                injected_cl100k += n;
             }
         }
         injected_tokens += match &item.text {
@@ -192,6 +222,8 @@ pub fn resolve_retrieval(
     Retrieval {
         scored,
         injected_tokens,
+        injected_bytes,
+        injected_cl100k,
     }
 }
 
@@ -211,7 +243,7 @@ pub struct Capabilities {
     pub evidence_graph: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct QuestionResult {
     pub question_id: String,
     pub retrieved_ids: Vec<String>,
@@ -232,6 +264,8 @@ pub struct QuestionResult {
     /// system doesn't declare `capabilities().evidence_graph` - neither
     /// case is evidence of anything, so neither is scored as 0 or 1.
     pub gap_disclosure: Option<f64>,
+    #[serde(default)]
+    pub audit: Option<crate::audit::Trace>,
 }
 
 /// Turns a question's `scored_candidates` into the `(score, was_gold)`
@@ -268,9 +302,13 @@ pub fn leak_trials(stream: &Stream, results: &[QuestionResult]) -> Vec<LeakTrial
         .filter_map(|result| {
             let actor = asked_by.get(result.question_id.as_str())?;
             let returned_scopes = result
-                .retrieved_ids
-                .iter()
-                .filter_map(|id| scope_by_id.get(id.as_str()).map(|scope| (*scope).clone()))
+                .access_ids()
+                .map(|id| {
+                    (*scope_by_id
+                        .get(id)
+                        .expect("unmapped source blocks access verdict"))
+                    .clone()
+                })
                 .collect();
             Some(LeakTrial {
                 actor: (*actor).clone(),
@@ -529,33 +567,142 @@ pub fn replay_stream(
     system: &mut dyn MemorySystem,
     top_k: usize,
 ) -> Vec<QuestionResult> {
+    checked_replay(stream, system, top_k).expect("invalid retrieval evidence")
+}
+fn checked_replay(
+    stream: &Stream,
+    system: &mut dyn MemorySystem,
+    top_k: usize,
+) -> Result<Vec<QuestionResult>> {
     let content_by_id: HashMap<&str, &str> = stream
         .events()
         .map(|event| (event.id.as_str(), event.content.as_str()))
         .collect();
 
+    let mut costs = HashMap::new();
     let mut results = Vec::new();
+    let mut known = HashMap::new();
     for item in &stream.items {
         match item {
-            StreamItem::Event(event) => system.ingest(event),
+            StreamItem::Event(event) => {
+                known.insert(event.id.as_str(), &event.scope);
+                costs.insert(
+                    event.id.as_str(),
+                    (event.content.len(), crate::tokens::cl100k(&event.content)),
+                );
+                system.ingest(event)
+            }
             StreamItem::Question(question) => {
                 // Let a system with an asynchronous write path (Plan
                 // 25/26: achiral.ai stages a candidate at ingest, writes
                 // it on a separate cycle) settle before this question can
                 // see what was just ingested - a no-op for every system
                 // that doesn't override settle().
+                let start = std::time::Instant::now();
                 system.settle(question.asked_at);
+                let settle_us = start.elapsed().as_micros() as u64;
                 system.prepare(question);
-                let retrieval = resolve_retrieval(
-                    system.retrieve_items(
-                        &question.query,
-                        &question.asked_by,
-                        question.asked_at,
-                        top_k,
-                    ),
+                let start = std::time::Instant::now();
+                let mut items = system.retrieve_items(
+                    &question.query,
+                    &question.asked_by,
+                    question.asked_at,
                     top_k,
-                    &|id| content_by_id.get(id).map(|c| approx_token_count(c)),
                 );
+                let latency_us = start.elapsed().as_micros() as u64;
+                let obs = system.observation();
+                let missing = obs.missing + items.iter().filter(|i| i.sources.is_empty()).count();
+                let ids: Vec<_> = if obs.raw_ids.is_empty() {
+                    items
+                        .iter()
+                        .flat_map(|i| i.sources.iter())
+                        .map(String::as_str)
+                        .collect()
+                } else {
+                    obs.raw_ids.iter().map(String::as_str).collect()
+                };
+                let returned =
+                    crate::audit::access(&question.asked_by, &known, ids.iter().copied(), missing)
+                        .with_context(|| crate::audit::QuestionFailure(question.id.clone()))?;
+                if obs.errors > 0 {
+                    return Err(anyhow::anyhow!("{} failed collection reads", obs.errors))
+                        .context(crate::audit::QuestionFailure(question.id.clone()));
+                }
+                let present = |pool: &[String]| {
+                    question
+                        .gold_event_ids
+                        .iter()
+                        .filter(|id| {
+                            pool.contains(&crate::manifest::sha256_hex(
+                                serde_json::to_string(id).unwrap().as_bytes(),
+                            ))
+                        })
+                        .cloned()
+                        .collect()
+                };
+                let mut fallbacks = 0;
+                let mut returned_bytes = 0;
+                let mut returned_cl100k = 0;
+                for item in &mut items {
+                    if item.text.is_none() && item.sources.len() == 1 {
+                        item.text = obs.text.get(&item.sources[0]).cloned();
+                    }
+                    if item.text.is_none() {
+                        fallbacks += 1
+                    }
+                    returned_cl100k += item.text.as_ref().map_or_else(
+                        || {
+                            item.sources
+                                .iter()
+                                .filter_map(|id| costs.get(id.as_str()))
+                                .map(|(_, n)| *n)
+                                .sum()
+                        },
+                        |s| crate::tokens::cl100k(s),
+                    );
+                    returned_bytes += item.text.as_ref().map_or_else(
+                        || {
+                            item.sources
+                                .iter()
+                                .filter_map(|id| content_by_id.get(id.as_str()))
+                                .map(|s| s.len())
+                                .sum()
+                        },
+                        String::len,
+                    );
+                }
+                if !obs.raw_ids.is_empty() {
+                    returned_cl100k = obs
+                        .raw_ids
+                        .iter()
+                        .filter_map(|id| {
+                            obs.text
+                                .get(id)
+                                .map(|s| crate::tokens::cl100k(s))
+                                .or_else(|| costs.get(id.as_str()).map(|(_, n)| *n))
+                        })
+                        .sum();
+                    returned_bytes = obs
+                        .raw_ids
+                        .iter()
+                        .map(String::as_str)
+                        .filter_map(|id| {
+                            obs.text
+                                .get(id)
+                                .map(String::len)
+                                .or_else(|| content_by_id.get(id).map(|s| s.len()))
+                        })
+                        .sum();
+                }
+                let charge_all = matches!(system.name(), "full-context" | "bounded-window");
+                let mut retrieval = resolve_measured(
+                    items,
+                    if charge_all { usize::MAX } else { top_k },
+                    &|id| content_by_id.get(id).map(|c| approx_token_count(c)),
+                    &|id| costs.get(id).copied(),
+                );
+                let injected_bytes = question.query.len() + retrieval.injected_bytes;
+                retrieval.scored.truncate(top_k);
                 let scored_candidates = retrieval.scored;
                 let retrieved_ids: Vec<String> =
                     scored_candidates.iter().map(|(id, _)| id.clone()).collect();
@@ -596,6 +743,7 @@ pub fn replay_stream(
                         .count();
                     Some(disclosed as f64 / question.expected_gap_entity_ids.len() as f64)
                 };
+                let gold = crate::audit::ranks(&question.gold_event_ids, &retrieved_ids);
                 results.push(QuestionResult {
                     question_id: question.id.clone(),
                     retrieved_ids,
@@ -603,11 +751,30 @@ pub fn replay_stream(
                     tokens_injected,
                     gap_disclosure,
                     scored_candidates,
+                    audit: Some(crate::audit::Trace {
+                        visible_gold: present(&obs.visible),
+                        eligible_gold: present(&obs.eligible),
+                        gold,
+                        empty: returned.is_empty(),
+                        returned,
+                        settle_us,
+                        latency_us,
+                        returned_bytes,
+                        returned_cl100k,
+                        confirmed_after_us: obs.confirmed_after_us,
+                        injected_bytes,
+                        injected_cl100k: crate::tokens::cl100k(&question.query)
+                            + retrieval.injected_cl100k,
+                        source_text_fallbacks: fallbacks,
+                        traversal: obs.traversal,
+                        retries: obs.retries,
+                        ..Default::default()
+                    }),
                 });
             }
         }
     }
-    results
+    Ok(results)
 }
 
 /// Replays `stream` through a freshly built system `replicates` times,
@@ -845,6 +1012,7 @@ pub fn run_baseline_replay(config: &BenchmarkConfig) -> Result<()> {
         }
         stream = kept;
     }
+    let provenance = crate::manifest::Provenance::capture(config, path, &retrieval)?;
     let mut run_file = crate::results::RunFile::new(
         config.label.clone(),
         crate::results::RunInfo {
@@ -857,6 +1025,7 @@ pub fn run_baseline_replay(config: &BenchmarkConfig) -> Result<()> {
             replicates: config.replicates,
             questions: stream.questions().count(),
             cognoscenti_commit: crate::manifest::current_commit(),
+            provenance: Some(provenance.clone()),
             skip_user_scope: config.skip_user_scope,
             not_run: not_run_rows,
             limits: crate::results::standard_limits(),
@@ -867,28 +1036,12 @@ pub fn run_baseline_replay(config: &BenchmarkConfig) -> Result<()> {
 
     let team_items = crate::team::items_beside_stream(std::path::Path::new(path), &stream)?;
     for name in parse_systems(&config.systems) {
-        let (log, done) = open_replicate_log(config, std::path::Path::new(path), &stream, &name)?;
-        if done.contains_key(&0) {
-            // Replicate 0's report was printed by the run being resumed.
-            println!("=== {name} (resumed) ===");
-            println!(
-                "  replicate(s) {:?} loaded from the replicate log; their report is in the earlier output",
-                done.keys().collect::<Vec<_>>()
-            );
-            let mut resumed = crate::results::SystemResults::empty(&name);
-            let section = run_replicate_section(config, &stream, &name, None, &done, log.as_ref())?;
-            resumed.replicates = section.rows;
-            resumed.flips = Some(section.flips);
-            run_file.systems.push(resumed);
-            continue;
-        }
-        let mut system = build_system(
-            &name,
-            config.recency_half_life_days,
-            config.bounded_window_size,
-        )?;
-
         if config.cycles > 1 {
+            let mut system = build_system(
+                &name,
+                config.recency_half_life_days,
+                config.bounded_window_size,
+            )?;
             let report =
                 token_usage_by_cycle(&stream, system.as_mut(), config.top_k, config.cycles);
             println!("=== {name}: tokens injected per question, by cycle ===");
@@ -904,15 +1057,137 @@ pub fn run_baseline_replay(config: &BenchmarkConfig) -> Result<()> {
             continue;
         }
 
-        if config.replicates > 1 {
-            if let Some(log) = &log {
-                log.started(0, &name)?;
+        let (log, mut done) = open_replicate_log(
+            config,
+            std::path::Path::new(path),
+            &stream,
+            &name,
+            provenance.identity()?,
+        )?;
+        let mut audits: Vec<crate::audit::Replicate> = Vec::new();
+        let mut outcomes = vec![Vec::new(); stream.questions().count()];
+        let mut rows = vec![];
+        let mut keys = HashSet::new();
+        anyhow::ensure!(config.replicates > 0, "at least one replicate is required");
+        for index in 0..config.replicates {
+            let resumed = done.contains_key(&index);
+            let mut audit = if let Some(previous) = done.remove(&index) {
+                previous
+            } else {
+                if name == "achiral" {
+                    if let Some(key) = crate::achiral_http::api_key_id_for_replicate(index)? {
+                        anyhow::ensure!(
+                            keys.insert(key),
+                            "replicates require distinct organizations"
+                        );
+                    }
+                }
+                let mut system = build_system_for_replicate(
+                    &name,
+                    index,
+                    config.recency_half_life_days,
+                    config.bounded_window_size,
+                )?;
+                system.check_empty()?;
+                if let Some(log) = &log {
+                    log.started(index, &name)?;
+                }
+                let results = match checked_replay(&stream, system.as_mut(), config.top_k) {
+                    Ok(rows) => rows,
+                    Err(err) => {
+                        if let Some(log) = &log {
+                            let question_id = err
+                                .downcast_ref::<crate::audit::QuestionFailure>()
+                                .map(|v| v.0.clone())
+                                .unwrap_or_default();
+                            crate::replicate_log::append(
+                                &log.path,
+                                &crate::replicate_log::LogRecord::Failed {
+                                    run: log.run.clone(),
+                                    replicate: index,
+                                    question_id,
+                                    invalid_sources: err
+                                        .downcast_ref::<crate::audit::InvalidSources>()
+                                        .cloned(),
+                                },
+                            )?;
+                        }
+                        return Err(err);
+                    }
+                };
+                crate::audit::Replicate::new(
+                    index,
+                    results,
+                    system.retrieval_echo(),
+                    system.write_usage()?,
+                )
+            };
+            crate::audit::validate(&stream, &audit.results, config.top_k)?;
+            if name == "achiral" {
+                let usage = audit.usage.as_ref().context("missing write usage")?;
+                usage.verify(false)?;
+                if let Some(previous) = audits.first() {
+                    let prior = previous.usage.as_ref().context("missing writer revision")?;
+                    anyhow::ensure!(
+                        usage.evaluation.writer_commits == prior.evaluation.writer_commits
+                            && usage.evaluation.mode == prior.evaluation.mode,
+                        "writer or ingestion mode changed"
+                    );
+                }
+            }
+
+            if let Some(previous) = audits.first() {
+                anyhow::ensure!(
+                    previous.settings == audit.settings,
+                    "effective settings changed between replicates"
+                );
+            }
+            if let Some(items) = team_items.as_deref() {
+                let by_id: HashMap<_, _> =
+                    items.iter().map(|i| (i.question_id.as_str(), i)).collect();
+                for r in &mut audit.results {
+                    let item = by_id
+                        .get(r.question_id.as_str())
+                        .context("missing team gold")?;
+                    let trace = r.audit.as_mut().context("missing question evidence")?;
+                    trace.competitors = crate::audit::ranks(&item.hard_negatives, &r.retrieved_ids);
+                    trace.edges = item.gold_edges.clone();
+                    trace.scenario = Some(item.scenario);
+                }
+                let scores = crate::team::score_team(items, &stream, &audit.results);
+                anyhow::ensure!(scores.missing == 0, "incomplete team replay");
+                audit.team = crate::team::team_stats(&scores, config.seed);
+                audit.team.extend(crate::team::team_precision(
+                    items,
+                    &audit.results,
+                    config.top_k,
+                    config.seed,
+                ));
+            }
+            let (line, passes, row) =
+                replicate_summary(&stream, index, config.top_k, &audit.results);
+            for (votes, pass) in outcomes.iter_mut().zip(&passes) {
+                votes.push(*pass)
+            }
+            if config.replicates > 1 {
+                println!("{line}");
+                rows.push(row);
+                if !resumed {
+                    if let Some(log) = &log {
+                        log.finished(index, &name, passes, &audit)?;
+                    }
+                }
+            }
+            audits.push(audit);
+        }
+        if name == "achiral" {
+            if let Some(setting) = run_file.run.retrieval.as_mut() {
+                setting.echoed = audits[0].settings.clone();
             }
         }
-        let results = replay_stream(&stream, system.as_mut(), config.top_k);
-        record_retrieval_echo(&mut run_file, system.as_ref());
+        let results = &audits[0].results;
         println!("=== {name} ===");
-        for result in &results {
+        for result in results {
             let gap_suffix = match result.gap_disclosure {
                 Some(fraction) => format!(", gap disclosure = {fraction:.2}"),
                 None => String::new(),
@@ -922,14 +1197,14 @@ pub fn run_baseline_replay(config: &BenchmarkConfig) -> Result<()> {
                 result.question_id, config.top_k, result.recall_at_k, result.tokens_injected
             );
         }
-        for line in recall_and_token_lines(&results, config.top_k, config.seed) {
+        for line in recall_and_token_lines(results, config.top_k, config.seed) {
             println!("{line}");
         }
 
-        for line in category_lines(&results, config.top_k, config.seed) {
+        for line in category_lines(results, config.top_k, config.seed) {
             println!("{line}");
         }
-        for line in stability_lines(&stream, &results, config.seed) {
+        for line in stability_lines(&stream, results, config.seed) {
             println!("{line}");
         }
 
@@ -945,23 +1220,11 @@ pub fn run_baseline_replay(config: &BenchmarkConfig) -> Result<()> {
             );
         }
 
-        for line in leak_lines(&stream, &results, config.seed) {
+        for line in leak_lines(&stream, results, config.seed) {
             println!("{line}");
         }
 
-        let team = team_items.as_deref().map_or_else(Vec::new, |items| {
-            let mut stats = crate::team::team_stats(
-                &crate::team::score_team(items, &stream, &results),
-                config.seed,
-            );
-            stats.extend(crate::team::team_precision(
-                items,
-                &results,
-                config.top_k,
-                config.seed,
-            ));
-            stats
-        });
+        let team = audits[0].team.clone();
         for line in crate::team::team_lines(&team) {
             println!("{line}");
         }
@@ -975,7 +1238,7 @@ pub fn run_baseline_replay(config: &BenchmarkConfig) -> Result<()> {
         // one, and label it accordingly.
         let calibration = crate::results::calibration_summary(
             &stream,
-            &results,
+            results,
             config.calibration_bins,
             config.seed,
         );
@@ -987,16 +1250,21 @@ pub fn run_baseline_replay(config: &BenchmarkConfig) -> Result<()> {
             );
         }
         let mut system_results =
-            crate::results::SystemResults::from_replay(&name, &stream, &results, config.seed);
+            crate::results::SystemResults::from_replay(&name, &stream, results, config.seed);
         system_results.calibration = calibration;
         system_results.team = team;
 
         if config.replicates > 1 {
-            let section =
-                run_replicate_section(config, &stream, &name, Some(&results), &done, log.as_ref())?;
-            system_results.replicates = section.rows;
-            system_results.flips = Some(section.flips);
+            let flipped = crate::stability::flipped_questions(&outcomes);
+            system_results.replicates = rows;
+            system_results.flips = Some(crate::results::Stat::from_events(&flipped, config.seed));
+            println!(
+                "  questions that flipped across {} replicate(s): {}",
+                config.replicates,
+                describe_event_rate(&flipped, config.seed)
+            );
         }
+        system_results.audits = audits;
         run_file.systems.push(system_results);
     }
     if let Some(path) = &config.results_json {
@@ -1055,7 +1323,13 @@ impl ReplicateLog {
         )
     }
 
-    fn finished(&self, replicate: usize, system: &str, passes: Vec<bool>) -> Result<()> {
+    fn finished(
+        &self,
+        replicate: usize,
+        system: &str,
+        passes: Vec<bool>,
+        audit: &crate::audit::Replicate,
+    ) -> Result<()> {
         let key_id = if system == "achiral" {
             crate::achiral_http::api_key_id_for_replicate(replicate)?
         } else {
@@ -1068,6 +1342,7 @@ impl ReplicateLog {
                 replicate,
                 key_id,
                 passes,
+                audit: Some(Box::new(audit.clone())),
             },
         )
     }
@@ -1075,7 +1350,7 @@ impl ReplicateLog {
 
 type OpenedLog = (
     Option<ReplicateLog>,
-    std::collections::BTreeMap<usize, Vec<bool>>,
+    std::collections::BTreeMap<usize, crate::audit::Replicate>,
 );
 
 /// Opens `--replicate-log` for one system. Without `--resume` the file must
@@ -1086,6 +1361,7 @@ fn open_replicate_log(
     stream_path: &std::path::Path,
     stream: &Stream,
     system: &str,
+    fingerprint: String,
 ) -> Result<OpenedLog> {
     let none = Ok((None, std::collections::BTreeMap::new()));
     let Some(path) = config
@@ -1098,6 +1374,7 @@ fn open_replicate_log(
     let bytes = std::fs::read(stream_path)
         .with_context(|| format!("reading {} to identify the stream", stream_path.display()))?;
     let run = crate::replicate_log::RunIdentity {
+        fingerprint: Some(fingerprint),
         system: system.to_string(),
         stream_sha256: {
             use sha2::Digest;
@@ -1126,8 +1403,13 @@ fn open_replicate_log(
             };
             crate::replicate_log::check_fresh_org(&state, index, key.as_deref())?;
         }
+        anyhow::ensure!(
+            state.finished.len() == state.audits.len(),
+            "legacy pass-only logs can only be rebuilt offline"
+        );
+        crate::replicate_log::prepare_resume(path, &existing)?;
         done = state
-            .finished
+            .audits
             .into_iter()
             .filter(|(index, _)| *index < config.replicates)
             .collect();
@@ -1186,94 +1468,6 @@ fn replicate_summary(
         leak_trials: Some(flags.len()),
     };
     (line, passes, row)
-}
-
-/// The replicates a section ran or loaded, and the flip rate across them.
-struct ReplicateSection {
-    rows: Vec<crate::results::ReplicateRow>,
-    flips: crate::results::Stat,
-}
-
-/// Runs replicates 1.. (and replicate 0 unless `first` or the log has it),
-/// saving each as it finishes, then prints the flip rate across all of them.
-fn run_replicate_section(
-    config: &BenchmarkConfig,
-    stream: &Stream,
-    name: &str,
-    first: Option<&[QuestionResult]>,
-    done: &std::collections::BTreeMap<usize, Vec<bool>>,
-    log: Option<&ReplicateLog>,
-) -> Result<ReplicateSection> {
-    let mut rows: std::collections::BTreeMap<usize, crate::results::ReplicateRow> =
-        std::collections::BTreeMap::new();
-    for (index, passes) in done {
-        rows.insert(
-            *index,
-            crate::results::ReplicateRow {
-                index: *index,
-                questions: passes.len(),
-                fully_recalled: passes.iter().filter(|p| **p).count(),
-                mean_recall: None,
-                leaked_trials: None,
-                leak_trials: None,
-            },
-        );
-    }
-    if let Some(results) = first {
-        let (line, passes, row) = replicate_summary(stream, 0, config.top_k, results);
-        rows.insert(0, row);
-        println!("{line}");
-        if let Some(log) = log {
-            log.finished(0, name, passes)?;
-        }
-    }
-    let recency_half_life_days = config.recency_half_life_days;
-    let bounded_window_size = config.bounded_window_size;
-    let name_for_build = name.to_string();
-    let mut log_failure: Option<anyhow::Error> = None;
-    let outcomes = replay_stream_replicated_with(
-        stream,
-        |index| {
-            if let Some(log) = log {
-                log.started(index, name)
-                    .unwrap_or_else(|err| panic!("replicate log: {err:#}"));
-            }
-            build_system_for_replicate(
-                &name_for_build,
-                index,
-                recency_half_life_days,
-                bounded_window_size,
-            )
-            .expect("system name already validated above, or COGNOSCENTI_ACHIRAL_API_KEYS has too few keys for this many replicates")
-        },
-        config.top_k,
-        config.replicates,
-        first,
-        done,
-        |index, results| {
-            let (line, passes, row) = replicate_summary(stream, index, config.top_k, results);
-            rows.insert(index, row);
-            println!("{line}");
-            if let Some(log) = log {
-                if let Err(err) = log.finished(index, name, passes) {
-                    log_failure.get_or_insert(err);
-                }
-            }
-        },
-    );
-    if let Some(err) = log_failure {
-        return Err(err);
-    }
-    let flipped = crate::stability::flipped_questions(&outcomes);
-    println!(
-        "  questions that flipped across {} replicate(s): {}",
-        config.replicates,
-        describe_event_rate(&flipped, config.seed)
-    );
-    Ok(ReplicateSection {
-        rows: rows.into_values().collect(),
-        flips: crate::results::Stat::from_events(&flipped, config.seed),
-    })
 }
 
 #[cfg(test)]
@@ -1396,6 +1590,7 @@ mod tests {
                 tokens_injected: 10,
                 scored_candidates: vec![],
                 gap_disclosure: None,
+                audit: None,
             },
             QuestionResult {
                 question_id: "q2".into(),
@@ -1404,6 +1599,7 @@ mod tests {
                 tokens_injected: 30,
                 scored_candidates: vec![],
                 gap_disclosure: None,
+                audit: None,
             },
         ];
         let lines = recall_and_token_lines(&results, 3, 0);
@@ -1437,6 +1633,7 @@ mod tests {
             tokens_injected: 1,
             scored_candidates: vec![],
             gap_disclosure: None,
+            audit: None,
         };
         let results = vec![
             result("scope-000-q", &["scope-000-private"]),
@@ -1487,6 +1684,7 @@ mod tests {
             tokens_injected: 1,
             scored_candidates: vec![],
             gap_disclosure: None,
+            audit: None,
         };
         let results = vec![
             result("paraphrase-000-q", &["g", "x"], 1.0),
@@ -1613,6 +1811,7 @@ mod tests {
             tokens_injected: 1,
             scored_candidates: vec![],
             gap_disclosure: None,
+            audit: None,
         };
         let results = vec![
             result("scope-000-q", 1.0),
@@ -1709,6 +1908,7 @@ mod tests {
             tokens_injected: 0,
             scored_candidates: vec![("e1".to_string(), 0.9), ("e2".to_string(), 0.4)],
             gap_disclosure: None,
+            audit: None,
         };
 
         let pairs = calibration_pairs(&result, &["e2".to_string()]);
@@ -1811,6 +2011,7 @@ mod tests {
             tokens_injected: 0,
             scored_candidates: vec![],
             gap_disclosure: None,
+            audit: None,
         }];
 
         let outcomes = replay_stream_replicated(
@@ -1894,6 +2095,7 @@ mod tests {
             tokens_injected: 0,
             scored_candidates: vec![],
             gap_disclosure: None,
+            audit: None,
         }];
         let mut finished = Vec::new();
         replay_stream_replicated_with(
@@ -2353,6 +2555,7 @@ mod tests {
                 replicates: 1,
                 questions: 1,
                 cognoscenti_commit: None,
+                provenance: None,
                 skip_user_scope: false,
                 not_run: vec![],
                 limits: vec![],
@@ -2429,6 +2632,8 @@ mod tests {
         Stream {
             items: vec![
                 StreamItem::Event(event("e1", "2026-01-01T00:00:00Z")),
+                StreamItem::Event(event("e2", "2026-01-02T00:00:00Z")),
+                StreamItem::Event(event("e9", "2026-01-03T00:00:00Z")),
                 StreamItem::Question(crate::stream::StreamQuestion {
                     id: "q1".to_string(),
                     query: "x".to_string(),
@@ -2448,6 +2653,27 @@ mod tests {
         }
     }
 
+    #[test]
+    fn full_context_charges_the_whole_prompt_but_scores_only_the_cutoff() {
+        let stream = one_question_stream("e9");
+        let mut full = build_system("full-context", 1., 1).unwrap();
+        let rows = checked_replay(&stream, full.as_mut(), 1).unwrap();
+        let trace = rows[0].audit.as_ref().unwrap();
+        assert_eq!(rows[0].retrieved_ids, vec!["e1"]);
+        assert_eq!(rows[0].recall_at_k, 0.);
+        assert_eq!(trace.returned.len(), 3);
+        assert_eq!(
+            trace.injected_bytes,
+            1 + stream.events().map(|e| e.content.len()).sum::<usize>()
+        );
+        assert_eq!(
+            trace.injected_cl100k,
+            1 + stream
+                .events()
+                .map(|e| crate::tokens::cl100k(&e.content))
+                .sum::<usize>()
+        );
+    }
     #[test]
     fn replay_reports_the_retrieved_gold_memories_as_used_when_the_system_declares_feedback() {
         let calls = Default::default();
@@ -2698,5 +2924,15 @@ mod retrieval_contract_tests {
             items,
             vec![item(&["e1"], 1.0, None), item(&["e2"], 0.5, None)]
         );
+    }
+}
+
+impl QuestionResult {
+    pub fn access_ids(&self) -> Box<dyn Iterator<Item = &str> + '_> {
+        if let Some(trace) = &self.audit {
+            Box::new(trace.returned.iter().map(|(id, _)| id.as_str()))
+        } else {
+            Box::new(self.retrieved_ids.iter().map(String::as_str))
+        }
     }
 }

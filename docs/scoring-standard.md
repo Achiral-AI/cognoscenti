@@ -135,13 +135,15 @@ the production's evidence as `sources` and the rendered rule as `text`.
 | Gold-less questions are vacuous for recall | Done: `recall_at_k` returns `1.0`. |
 | Events count once, `top_k` counts distinct events | Done for every adapter: `resolve_retrieval` in the replay. |
 | A multi-event chunk retrieves each reported source | Done in the contract (`RetrievedItem.sources`) and the generic HTTP envelope. No adapter in this repository reports more than one source yet. |
-| Tokens are the text the system would inject | Done in the contract (`RetrievedItem.text`) and the generic HTTP envelope. An adapter that reports no text, which includes `achiral` today, is still charged the source event's content, so its tokens are not the text it would inject. |
+| Injection cost | Use reported text where available. Count source fallbacks explicitly. Full-context and window baselines pay for their complete context even when recall is capped. |
 | A production retrieves its cited events | Supported by the contract; no productions adapter exists. The pre-registration fixes how it ranks. |
 | Leak check by source scope | Done for events: `is_authorized` on the returned event's scope. A production is judged through its cited event, as above. |
 
-What is left is adapter work, not contract work: the `achiral` adapter reporting the text it
-returns once its recall items are known to carry it, and the productions adapter.
+A source-free chunk earns no recall. An access audit requires every source
+to be identified, including sources discarded by interleaving or the rank
+cutoff. An unresolved source invalidates the verdict. Preserve the number
+of forbidden sources already detected. Empty arrays are valid empty results.
 
-Existing token numbers do not change for an adapter that reports no text, and are unchanged for
-every run made before this change. A run that dedupes where an earlier one did not (a generic
-system that returned one id twice) is not comparable with it on recall.
+Use [replay evidence](replay-evidence.md) to interpret cost, paired
+statistics and resumed logs. Older runs used source word counts and capped
+full-context costs. Keep those measurements separate.

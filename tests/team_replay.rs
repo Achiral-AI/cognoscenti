@@ -42,6 +42,26 @@ fn a_team_stream_with_its_items_file_is_scored_with_the_team_metrics() {
     let file = replay(&stream, &dir.join("out.json"));
 
     let team = &file.systems[0].team;
+    assert_eq!(
+        team.iter()
+            .find(|m| m.name == "lineage edge recall")
+            .unwrap()
+            .stat
+            .n,
+        config.lineage
+    );
+    let prov = file.run.provenance.as_ref().unwrap();
+    assert_eq!(prov.generator_seed, Some(0));
+    assert!(prov.gold_sha256.is_some());
+    let rep = &file.systems[0].audits[0];
+    assert_eq!(&rep.team, team);
+    assert_eq!(
+        rep.results
+            .iter()
+            .filter(|r| !r.audit.as_ref().unwrap().edges.is_empty())
+            .count(),
+        config.lineage
+    );
     let names: Vec<&str> = team.iter().map(|t| t.name.as_str()).collect();
     for expected in [
         "supersession correctness",

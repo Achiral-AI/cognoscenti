@@ -25,6 +25,8 @@ pub struct RunIdentity {
     pub stream_sha256: String,
     pub top_k: usize,
     pub seed: u64,
+    #[serde(default)]
+    pub fingerprint: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -35,12 +37,20 @@ pub enum LogRecord {
         replicate: usize,
         key_id: Option<String>,
     },
+    Failed {
+        run: RunIdentity,
+        replicate: usize,
+        question_id: String,
+        invalid_sources: Option<crate::audit::InvalidSources>,
+    },
     Finished {
         run: RunIdentity,
         replicate: usize,
         key_id: Option<String>,
         /// Per question, in stream order: did recall@k reach 1.0.
         passes: Vec<bool>,
+        #[serde(default)]
+        audit: Option<Box<crate::audit::Replicate>>,
     },
 }
 
@@ -55,6 +65,7 @@ pub fn key_id(api_key: &str) -> String {
 pub struct LogState {
     pub finished: BTreeMap<usize, Vec<bool>>,
     pub used_keys: HashSet<String>,
+    pub audits: BTreeMap<usize, crate::audit::Replicate>,
 }
 
 /// Reads a log's text. A last line that does not parse is a write the crash
@@ -66,10 +77,11 @@ pub fn parse_log(text: &str, run: &RunIdentity) -> Result<LogState> {
     for (i, line) in lines.iter().enumerate() {
         let record: LogRecord = match serde_json::from_str(line) {
             Ok(record) => record,
-            Err(_) if i + 1 == lines.len() => continue,
+            Err(err) if i + 1 == lines.len() && err.is_eof() && !text.ends_with('\n') => continue,
             Err(err) => bail!("replicate log line {} is not a record: {err}", i + 1),
         };
         let (record_run, replicate, key, passes) = match record {
+            LogRecord::Failed { run, replicate, .. } => (run, replicate, None, None),
             LogRecord::Started {
                 run,
                 replicate,
@@ -80,7 +92,25 @@ pub fn parse_log(text: &str, run: &RunIdentity) -> Result<LogState> {
                 replicate,
                 key_id,
                 passes,
-            } => (run, replicate, key_id, Some(passes)),
+                audit,
+            } => {
+                if state.finished.contains_key(&replicate) {
+                    bail!("duplicate completed replicate {replicate}")
+                }
+                if let Some(audit) = audit {
+                    if audit.index != replicate
+                        || audit
+                            .results
+                            .iter()
+                            .map(|r| r.recall_at_k >= 1.)
+                            .ne(passes.iter().copied())
+                    {
+                        bail!("inconsistent replicate {replicate} evidence")
+                    }
+                    state.audits.insert(replicate, *audit);
+                }
+                (run, replicate, key_id, Some(passes))
+            }
         };
         if &record_run != run {
             bail!(
@@ -158,6 +188,29 @@ pub fn summary_line(
     )
 }
 
+/// Called only after parse_log has validated the run and all complete lines.
+/// Restore a newline after a complete JSON value. Remove only an interrupted
+/// final value so appending never joins a new start onto invalid JSON.
+pub fn prepare_resume(path: &Path, text: &str) -> Result<()> {
+    if text.is_empty() || text.ends_with('\n') {
+        return Ok(());
+    }
+    let cut = text.rfind('\n').map_or(0, |i| i + 1);
+    let tail = &text[cut..];
+    let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
+    anyhow::ensure!(
+        file.metadata()?.len() == text.len() as u64,
+        "log changed during resume"
+    );
+    if tail.trim().is_empty() || serde_json::from_str::<LogRecord>(tail).is_ok() {
+        file.write_all(b"\n")?
+    } else {
+        file.set_len(cut as u64)?
+    }
+    file.sync_all()?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,6 +218,7 @@ mod tests {
     fn run() -> RunIdentity {
         RunIdentity {
             system: "achiral".into(),
+            fingerprint: None,
             stream_sha256: "abc".into(),
             top_k: 3,
             seed: 0,
@@ -185,6 +239,7 @@ mod tests {
             replicate,
             key_id: Some(key.into()),
             passes: passes.to_vec(),
+            audit: None,
         }
     }
 
@@ -227,6 +282,33 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_writes_can_be_resumed_without_corrupting_the_next_record() {
+        let path = std::env::temp_dir().join(format!(
+            "resume-{}-{}.jsonl",
+            std::process::id(),
+            rand::random::<u64>()
+        ));
+        let torn = format!("{}{{\"event\":\"fini", text(&[started(0, "k")]));
+        std::fs::write(&path, &torn).unwrap();
+        parse_log(&torn, &run()).unwrap();
+        prepare_resume(&path, &torn).unwrap();
+        append(&path, &started(0, "new")).unwrap();
+        assert_eq!(
+            parse_log(&std::fs::read_to_string(&path).unwrap(), &run())
+                .unwrap()
+                .used_keys
+                .len(),
+            2
+        );
+        assert!(parse_log(r#"{"event":"bogus"}"#, &run()).is_err());
+        assert!(parse_log(
+            &text(&[finished(0, "a", &[true]), finished(0, "a", &[false])]),
+            &run()
+        )
+        .is_err());
+        std::fs::remove_file(path).unwrap();
+    }
+    #[test]
     fn a_log_from_another_run_is_refused() {
         let mut other = run();
         other.stream_sha256 = "different".into();
@@ -240,6 +322,7 @@ mod tests {
         for change in [
             |r: &mut RunIdentity| r.top_k = 5,
             |r: &mut RunIdentity| r.seed = 9,
+            |r: &mut RunIdentity| r.fingerprint = Some("different".into()),
             |r: &mut RunIdentity| r.system = "bm25".into(),
         ] {
             let mut other = run();

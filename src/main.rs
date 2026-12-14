@@ -7,6 +7,31 @@ use cognoscenti::manifest::sha256_file;
 use cognoscenti::runner::{BenchmarkConfig, BenchmarkRunner};
 
 fn main() -> Result<()> {
+    match std::env::args().nth(1).as_deref() {
+        Some("build-info") => {
+            use cognoscenti::manifest::{checkout_commit, current_commit, executable_hash};
+            println!(
+                "{}",
+                serde_json::json!({"build":current_commit(),"checkout":checkout_commit(),"sha256":executable_hash()?})
+            );
+            return Ok(());
+        }
+        Some("compare-audits") => {
+            let files: Vec<_> = std::env::args().skip(2).collect();
+            anyhow::ensure!(files.len() == 2, "compare-audits RECORD.json REPLAY.json");
+            let load = |file: &str| cognoscenti::results::RunFile::load(std::path::Path::new(file));
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&cognoscenti::audit::compare(
+                    &load(&files[0])?,
+                    &load(&files[1])?
+                )?)?
+            );
+            return Ok(());
+        }
+        _ => {}
+    }
+
     // `report` has its own arguments, so it is picked off before the flat
     // benchmark flags are parsed.
     if std::env::args().nth(1).as_deref() == Some("report") {

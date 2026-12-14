@@ -65,9 +65,11 @@ scope both on.
 | `achiral-aggr` | Achiral, `aggr`, the "after", only when Stage 5's pairing runs |
 | `verbatim`, `bm25`, `recency`, `full-context`, `bounded-window` | local baselines, same streams |
 
-`recency` is the control for the controls: it returns the newest event, so it must score
-about 100% on `sup`, 0% on `keep` and `asof`, and 0% on `prov`. The unit tests pin that (and
-the opposite for an oldest-first retriever); a scorer that did not show it would be wrong.
+The `recency` arm ranks the entire visible stream by time. Recent unrelated
+events can fill every slot. The item-local newest-first fixture in
+`src/team/score.rs` checks the scorer using only the events of one item.
+Its expected supersession and control scores apply only to that fixture.
+Freeze the global comparator and decision thresholds before registration.
 
 ## Metrics
 
@@ -89,12 +91,13 @@ All are retrieval-level, scored from event ids and ranks by `src/team/score.rs`.
 - Tokens injected per question, from the existing replay. `missing` counts items with no result
   so a run cannot look better by skipping items.
 
-Each rate: n and a 95% percentile bootstrap interval over items (`stats.rs`); fewer than 10
-items is "n too small". Paired comparisons use the same item in the same replicate; exact
-McNemar on replicate 0, replicates 1-4 as a check. Flip rate over replicates as in Track A. Not
-in this draft: precision@k, distractor activation rate, latency, cost, write-path time,
-accuracy-vs-cost Pareto and concurrency (Stage 4 item 2); they need the replay to record them
-(open question 7).
+Report n and a 95% percentile bootstrap interval over items. Suppress the
+interval below ten items. Lineage uses the fraction of recovered edges per
+decision. Keep all edges from one decision together when resampling. Report
+pooled edge counts descriptively. Pair by question within each replicate.
+Use exact McNemar on replicate zero for binary outcomes. Replicates one
+through four describe stability. See [replay evidence](replay-evidence.md)
+for the cost fields and the limits of write confirmation.
 
 ## Decision rule (draft; numbers need sign-off before any run)
 

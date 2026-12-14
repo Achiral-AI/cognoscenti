@@ -136,7 +136,7 @@ fn no_results_file_is_written_unless_asked() {
 }
 
 #[test]
-fn a_resumed_replicate_keeps_pass_counts_only_and_a_live_one_keeps_its_mean() {
+fn a_resumed_replicate_keeps_the_entire_scored_report() {
     let dir = tmp("resume");
     let stream = stream_file(&dir);
     let log = dir.join("log.jsonl");
@@ -164,7 +164,14 @@ fn a_resumed_replicate_keeps_pass_counts_only_and_a_live_one_keeps_its_mean() {
     replay(&stream, &second, &resumed);
     let rows = &RunFile::load(&second).unwrap().systems[0].replicates;
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].mean_recall, None);
+    let live = RunFile::load(&first).unwrap();
+    let recovered = RunFile::load(&second).unwrap();
+    assert_eq!(live.systems[0].questions, recovered.systems[0].questions);
+    assert_eq!(live.systems[0].audits[0], recovered.systems[0].audits[0]);
+    assert_eq!(live.systems[0].replicates, *rows);
+    assert!(rows[0].mean_recall.is_some());
+    assert!(live.run.provenance.unwrap().executable_sha256.len() == 64);
+
     assert!(rows[0].fully_recalled > 0);
     assert!(rows[1].mean_recall.is_some());
     std::fs::remove_dir_all(&dir).unwrap();

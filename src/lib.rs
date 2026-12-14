@@ -1,6 +1,7 @@
 pub mod achiral_http;
 pub mod actr;
 pub mod adapter;
+pub mod audit;
 pub mod baselines;
 pub mod calibration;
 pub mod core;

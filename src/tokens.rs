@@ -4,6 +4,14 @@
 //! real tokenizer - good enough to compare architectures' shapes against
 //! each other, not to predict a vendor's exact bill.
 
+/// Tokenize each field independently without interpreting special tokens.
+/// No model requests and no payload retention.
+pub fn cl100k(text: &str) -> usize {
+    tiktoken_rs::cl100k_base_singleton()
+        .encode_ordinary(text)
+        .len()
+}
+
 /// Approximate token count: whitespace-delimited words. No subword
 /// splitting, no model-specific vocabulary - a word is counted as one
 /// token regardless of length.
