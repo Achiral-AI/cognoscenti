@@ -43,9 +43,10 @@ The importer checks the original context, item membership, authorized
 gold, edge endpoints and hard negatives. Drop and replace items requiring a
 different graph. Partial exports can be saved for further review. A partial
 summary blocks scoring. Keep the stream, gold, summary and checksum file
-together. Scoring verifies the approved questions, answers and checksums
-when a review summary is present. A generated set without a review
-summary remains exploratory.
+together. Scoring verifies the approved questions, answers and checksums.
+An imported stream retains a review header, so losing the summary or
+gold file stops scoring. A generated set without a review summary
+remains exploratory.
 
 ## Reading the evidence
 

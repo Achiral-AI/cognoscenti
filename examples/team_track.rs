@@ -146,8 +146,7 @@ fn main() -> Result<()> {
 }
 
 fn to_jsonl_plain(batch: &TeamBatch) -> String {
-    let mut out =
-        String::from("# Reviewed batch; see review-summary.json for what review changed.\n");
+    let mut out = format!("{}\n", cognoscenti::team::REVIEW_HEADER);
     for item in &batch.stream.items {
         out.push_str(&serde_json::to_string(item).expect("stream items serialise"));
         out.push('\n');
