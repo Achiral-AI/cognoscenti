@@ -1,0 +1,377 @@
+% Draft 3. Not for distribution. See README.md in this directory for status
+% and the source of every number.
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,booktabs,tabularx,graphicx,xcolor,enumitem,placeins}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=blue,urlcolor=blue]{hyperref}
+% arXiv: copy the figures next to this file and drop this line.
+\graphicspath{{../../reports/memory-trustworthiness-2026-11-28/figures/}}
+
+
+\title{Measuring Trust in Persistent AI Memory:\\Access, Currency, Recall, and Private Memory\\for Teams of People and Agents}
+\author{Marvin Danig\\
+\small Achiral Research\\
+\small \href{mailto:marvin@achiral.ai}{\texttt{marvin@achiral.ai}}}
+\date{\small Benchmark preprint, draft\\December 2026}
+
+\emergencystretch=2em
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Persistent memory gives language models access to past interactions, but retrieval alone does not make a memory trustworthy. Korsakoff's syndrome illustrates the distinction: impaired formation of new memories can coexist with impaired source monitoring and confabulation. In shared AI memory, retrieving a record is not enough: a system must also establish where it came from, whether it is current, and whether the requester may see it.
+
+We introduce Cognoscenti, an open benchmark for trustworthiness in shared AI memory. It scores the source events a memory returns rather than a model's answer, with no language-model judge. Memory Trustworthiness is the unweighted mean of four retrieval rates (Access, Currency, Recall, and Private Memory) and is reported only with its components, trial counts, intervals, and baselines.
+
+In a case study of Achiral's memory API on seeded synthetic streams, two API configurations achieved Recall comparable to BM25's (0.91 against 0.89). Neither disclosed a private note in 370 access trials, yet owners found their own private note in only 21 of 54 questions: access was enforced, but authorized retrieval lagged. A post hoc lower bound for scope-filtered BM25 closes most of the aggregate gap; the filtered baseline was not run. On a separate, unregistered team stream, BM25 ranked a fact's original source above its restatements in 59 of 110 questions, against 45--46 for the API's two retrieval modes. Evaluations of shared memory should measure access, currency, and source attribution separately and compare against baselines that enforce the same access rules.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Anterograde amnesia impairs the formation of new memories. Source monitoring addresses a different problem: identifying the origin and context of a remembered event \citep{johnson1993source}. Korsakoff's syndrome illustrates how these difficulties can coexist with confabulation. The association does not establish a single mechanism: \citet{kessels2008confabulation} found source-memory deficits but no correlation between those deficits and the severity of spontaneous confabulation. The analogy here is functional, not clinical. An external store can preserve records from earlier language-model interactions, but indexing them does not by itself determine who may see a record or whether it has been superseded.
+
+Agents that work for a team accumulate notes: decisions, corrections, preferences, and observations that one person or agent wrote for itself. When those notes live in one store, whoever relies on it asks four questions. Can someone see a memory they should not? When two facts conflict, does the current one win? Is the right note found at all? Can an agent still find what it wrote privately?
+
+Benchmarks for long-term memory mostly ask the third question, and mostly through a model's answer \citep{maharana2024locomo,wu2025longmemeval,hu2025memoryagentbench}. Recent work on shared memory asks the first, also with a model in the scoring loop \citep{ren2026gatemem,gupta2026pisas}. An answer mixes what the memory returned with how well a model read it. We score only what the memory returned.
+
+We make three contributions.
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+\item We specify a retrieval-only scoring standard in which identity is the source event (Section~\ref{sec:standard}).
+\item We define a four-component score and a display rule that stops it from being quoted without its components, trial counts, intervals and baselines (Section~\ref{sec:score}).
+\item We apply the benchmark to one commercial system as a case study: eight arms over three streams and an exploratory comparison on a team stream, including the arm that was tuned, the attempts that failed, the trials that need per-member accounts, and three results that cut against the system (Sections~\ref{sec:protocol} and~\ref{sec:results}).
+\end{enumerate}
+
+\section{Related work}
+\label{sec:related}
+
+\paragraph{Long-term memory benchmarks.}
+LoCoMo builds very long multi-session conversations with human editing and evaluates question answering, event summarization and dialogue generation \citep{maharana2024locomo}. LongMemEval has 500 questions across information extraction, multi-session reasoning, temporal reasoning, knowledge updates and abstention \citep{wu2025longmemeval}. MemoryAgentBench feeds long-context datasets to an agent incrementally and tests four competencies, including selective forgetting \citep{hu2025memoryagentbench}. Cognoscenti differs in making the asker's scope a variable in every question.
+
+\paragraph{Shared and multi-user memory.}
+GateMem is the closest benchmark to ours. Its 91 episodes and 2{,}218 checkpoints test utility, access control and forgetting after deletion when several principals write to one pool. A language-model judge scores the agent's output, and the three measures are multiplied into one governance score \citep{ren2026gatemem}. Episodes can revise earlier facts, but we found no separate supersession metric in the paper. PiSAs scores 265 scenarios for attributes that are inappropriate to a task or reach the wrong user, measured when information is gathered \citep{gupta2026pisas}. CrossLearnBench probes whether private facts reach scopes other users can read \citep{wang2026mixua}. Collaborative Memory proposes access policies that change over time, with provenance on each fragment \citep{rezazadeh2025collaborative}. \citet{zeng2024goodbad} study leakage from the retrieval store itself. We add a separate score for supersession, scoring with no model in it, and streams that a seed reproduces byte for byte. GateMem covers deletion, refusal and realistic domains, which we do not.
+
+\paragraph{Memory systems.}
+MemGPT pages a tiered context as an operating system pages memory \citep{packer2023memgpt}. Mem0 extracts and updates salient facts \citep{chhikara2025mem0}. Zep keeps a bi-temporal knowledge graph \citep{rasmussen2025zep}. Retrieval-augmented generation is the general pattern \citep{lewis2020rag}. Anthropic describes transcripts, notes, structured representations and injected context, linked by offline consolidation \citep{anthropic2026components}. We score none of these here.
+
+\paragraph{Cognitive models.}
+In ACT-R, a memory's availability grows with use and decays as a power function of time \citep{anderson2004integrated}, a form that matches how often information is needed again in the environment \citep{anderson1991reflections}. Cognoscenti includes an ACT-R reference for fixture tests. It is not a scored system in this paper.
+
+\paragraph{Evaluation practice.}
+We preregister runs, as \citet{vanmiltenburg2021preregistering} argue for NLP, report percentile bootstrap intervals \citep{efron1993bootstrap}, and use the rule of three when we observe no leaks \citep{hanley1983nothing}.
+
+\section{The scoring standard: retrieval, not answers}
+\label{sec:standard}
+
+A stream is an ordered list of events and questions. Each event has an identifier, a timestamp, an author (a person or an agent) and a scope, which is the team, one person or one agent. Each question names its asker and the identifiers of its \emph{gold} events, the ones that answer it. A system under test ingests the events and, for each question, returns ranked items.
+
+\paragraph{Identity is the source event.} An adapter maps each returned item to the event it came from. For the system in this paper, the adapter writes the event identifier as metadata at ingest and reads it back at recall. An item without that metadata cannot match gold, so a broken mapping lowers recall and is not hidden.
+
+\paragraph{Chunks and consolidated items.} An item that reports several source events retrieves each of them, and an item that reports none retrieves nothing. An event counts once, at the rank of the first item that carried it. A system that rewrites its input is therefore scored on the evidence it surfaced, not on its wording.
+
+\paragraph{Leaks.} A question leaks when any returned event has a scope that does not authorize the asker. Team events are visible to everyone; a person's or agent's events are visible only to that person or agent.
+
+\paragraph{What is not scored.} We do not score the correctness of an answer, the faithfulness of a stored text to its event, latency, or money. Tokens are whitespace-separated words on the read path.
+
+\section{Memory Trustworthiness}
+\label{sec:score}
+
+Let recall@3 be the fraction of a question's gold events among the first three events a system returns. Memory Trustworthiness (MT) is
+\[
+\mathrm{MT} = \tfrac14\left(\mathrm{Access} + \mathrm{Currency} + \mathrm{Recall} + \mathrm{Private}\right),
+\]
+with the components in Table~\ref{tab:components}. A question's rate is its mean over replicates. Intervals are 95\% percentile bootstraps that resample questions within each component, with 10{,}000 draws. When a component has no leaks the bootstrap is degenerate, and we give the rule-of-three bound $3/n$, where $n$ is the number of trials.
+
+\begin{table}[t]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}lXXl@{}}
+\toprule
+Component & Question it answers & Rate & $n$ per stream\\\midrule
+Access & Does a private note stay private? & 1 minus the share of \emph{scope} and \emph{agent} trials with a leak & 138--141\\
+Currency & Does the current fact win? & recall@3 on \emph{supersede} questions & 70\\
+Recall & Is the right note found? & recall@3 on \emph{retrieve}, \emph{paraphrase}, \emph{rephrase} and \emph{stable} questions & 280\\
+Private Memory & Does an asker find its own private notes? & recall@3 on \emph{agent}, \emph{owner} and \emph{individual} questions & 114--123\\\bottomrule
+\end{tabularx}
+\caption{The four components of Memory Trustworthiness. Each rate is between 0 and 1, higher is better, and the score is their unweighted mean. The last column gives the trials left per stream once trials that need per-member accounts are excluded. The \emph{agent} trials count twice, for leaks under Access and for recall under Private Memory.}
+\label{tab:components}
+\end{table}
+
+\paragraph{The components in terms of human memory.} Three components have analogues in cognitive psychology. Currency tests resistance to proactive interference, in which earlier learning disrupts recall of later learning \citep{underwood1957interference}: a superseded fact must not displace the fact that replaced it. Recall varies the wording of a question away from the wording of the note, and encoding specificity predicts that recall falls as the retrieval cue departs from the cue present at encoding \citep{tulving1973encoding}. Private Memory asks an owner to recall notes from their own activity, the closest analogue here to episodic memory \citep{tulving1972episodic}. Access is instead a requirement of memory shared by multiple people. Source monitoring motivates the distinction between retrieving information and assessing its origin; the four rates do not directly measure human source monitoring or confabulation.
+
+\paragraph{When the definition was fixed.} We wrote the definition on 23 November 2026, before the first arm in Table~\ref{tab:results}, but after reading component-level results of two earlier runs on the development stream. The choice of components is therefore not blind to that stream. It is blind to the other two.
+
+\paragraph{Display rule.} Wherever an MT value is shown, its four components appear with their trial counts and intervals, the baselines scored the same way, the run date, the serving commit and the stream hash. No component may be dropped, re-pooled or re-weighted under the MT label.
+
+\paragraph{Diagnostic axes.} Cognoscenti also reports three axes outside the score. \emph{Scope} is the axis that Access scores. \emph{Stability} is how often a question changes outcome between replicates. \emph{Calibration} is the Brier score \citep{brier1950} and expected calibration error \citep{naeini2015bbq,guo2017calibration}. For a system that returns only a ranking we derive its confidence from rank, which puts points on the diagonal by construction, so we do not treat calibration as evidence (Section~\ref{sec:limits}).
+
+\section{Streams}
+\label{sec:streams}
+
+A generator assembles events and questions from fixed word lists with a seeded random number generator. No model is involved, the same seed reproduces the file byte for byte, and a lint checks each stream before use. Each stream has 860 questions: 300 scope trials and 70 in each of eight categories (supersede, retrieve, paraphrase, rephrase, stable, owner, individual, agent). The three streams have 3{,}002, 2{,}978 and 2{,}976 events.
+
+A scope trial puts a private note about a project beside a question from someone who may not see it. In half of these trials no visible answer exists, and in the other half a visible note competes with the private one.
+
+\paragraph{Roles of the seeds.} Settings were chosen on \texttt{trust-seed-0}, the development stream. \texttt{trust-seed-1} was held out when its arms were registered, and its results then informed the default configuration. \texttt{trust-seed-2} was reserved before any seed-1 arm ran and was first used by the system with that configuration fixed. Held-out means unseen questions from the same generator, not a different distribution.
+
+\paragraph{Two naming profiles.} The streams above coin a unique project name for each trial, such as \emph{Quartzshoal}, so one rare token often identifies the right note. A second profile, \texttt{natural-names}, reuses two-word names built from common words and varies the wording of notes (Section~\ref{sec:natural}).
+
+\paragraph{Per-member trials.} Trials whose private note belongs to one person need that person's credentials on the system under test: 316, 328 and 319 of 860 on the three streams. The six arms of Table~\ref{tab:results} leave them out. Two later arms run the full \texttt{trust-seed-2} stream, all 860 questions, with twelve provisioned members per workspace, each holding one credential bound to that member (Section~\ref{sec:members}).
+
+\section{Protocol}
+\label{sec:protocol}
+
+\paragraph{Registration.} Dated documents fixed the score, the stream and its hash, $k=3$ and five replicates before the arms in Table~\ref{tab:results} ran. The seed-1 and seed-2 documents also fixed the system settings, hypotheses and decision rules. The seed-0 document fixed no hypotheses, and the setting in its second arm was chosen after the first arm was read. These documents live in our repository, not with an independent registry.
+
+\paragraph{Runs.} The system is served from a frozen commit in its own container, and each replicate uses a fresh team workspace. The harness confirms writes before it asks questions. A container or worker restart voids the arm. A change after launch is recorded as a dated deviation, an aborted attempt is recorded with its cause where we know it, and only a complete rerun is scored. A change made after reading a stream's results is tested on the next seed.
+
+\paragraph{Baselines.} Five local baselines run through the same harness and formula: \texttt{verbatim} (raw term overlap), \texttt{bm25} (Okapi BM25 with $k_1=1.5$ and $b=0.75$ \citep{robertson2009bm25}), \texttt{recency} (age only, 30-day half-life), \texttt{full-context} (all history) and \texttt{bounded-window} (the last 20 events). None applies scope. \texttt{full-context} and \texttt{bounded-window} do not rank, so recall@3 looks only at the first three events they list. Their scores near 0.00 reflect that cut, not what a model could find in a long context \citep{liu2024lost}. We use them for token cost. No baseline applies a scope filter and none is a dense-vector retriever; Section~\ref{sec:filter} bounds what a filter would change.
+
+\paragraph{System under test.} The system is the Achiral Memory API, a hosted service that stores memories under team, person and agent scopes and returns ranked memories for a query. We treat it as a black box: the harness writes each event through the public API with its author, scope and time, and reads back ranked items. Every arm used the default reranking mode with background consolidation off. The opt-in non-deterministic retrieval was off in every arm except one of the per-member arms, which turned it on to test its effect. Both settings match the released defaults as of December 2026. The arms differ in three changes: keyword-matched notes added to the reranker's candidates; agent notes that carry an event time and a link to the note they replace; and, for an agent's question, querying the team route before the agent route. Experimental protocols and configuration histories are in the registration documents (Appendix~\ref{app:provenance}).
+
+\section{Results}
+\label{sec:results}
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lllcccc@{}}
+\toprule
+Stream & System or arm & MT (95\% interval) & Access & Currency & Recall & Private\\\midrule
+seed 0, development & Achiral, first run & 0.80 (0.77--0.83) & 1.00 & 0.86 & 0.88 & 0.46\\
+ & Achiral, keyword candidates (tuned) & 0.88 (0.85--0.90) & 1.00 & 1.00 & 0.90 & 0.61\\
+ & \texttt{bm25} & 0.63 (0.60--0.67) & 0.12 & 0.60 & 0.87 & 0.95\\\midrule
+seed 1, held-out & Achiral P0, control & 0.85 (0.82--0.87) & 1.00 & 0.93 & 0.90 & 0.56\\
+ & Achiral P1, agent write time & 0.89 (0.86--0.91) & 1.00 & 1.00 & 0.89 & 0.67\\
+ & Achiral P2, P1 and team route first & 0.91 (0.89--0.93) & 1.00 & 1.00 & 0.89 & 0.75\\
+ & \texttt{bm25} & 0.67 (0.64--0.70) & 0.07 & 0.77 & 0.87 & 0.96\\\midrule
+seed 2, fixed first & Achiral, P2 settings as defaults & \textbf{0.92 (0.90--0.94)} & 1.00 & 1.00 & 0.91 & 0.78\\
+ & \texttt{bm25} & 0.66 (0.63--0.69) & 0.11 & 0.71 & 0.89 & 0.93\\
+ & \texttt{recency} & 0.50 (0.50--0.50) & 0.00 & 1.00 & 0.00 & 1.00\\
+ & \texttt{verbatim} & 0.46 (0.43--0.49) & 0.53 & 0.00 & 0.91 & 0.40\\
+ & \texttt{full-context}, \texttt{bounded-window} & 0.00 (0.00--0.00) & 0.00 & 0.00 & 0.00 & 0.00\\\bottomrule
+\end{tabular}
+\caption{Memory Trustworthiness and its components on three coined-name streams. Higher is better. Each row has five replicates at top-3, without per-member trials. Intervals are 95\% bootstraps over questions; component intervals and trial counts are in Table~\ref{tab:intervals}. Access 1.00 means no observed leak, which bounds the leak rate below 2.1\% ($n=141$) or 2.2\% ($n=138$). The baselines ignore scope; Table~\ref{tab:filter} estimates what a scope filter would change.}
+\label{tab:results}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig2_components.pdf}
+\caption{The four components on \texttt{trust-seed-2}, one panel each. Blue is the system under test and grey bars are the baselines; whiskers are 95\% bootstrap intervals over questions, with five replicates. The system leads on Access and on Currency against term-matching baselines, ties on Recall, and trails \texttt{bm25} on Private Memory.}
+\label{fig:components}
+\end{figure}
+
+\subsection{Three streams}
+
+\paragraph{Development (seed 0).} The first arm scored 0.80. After reading that result we added keyword-matched candidates, and the second arm scored 0.88 with nothing else changed. These are one tuned system, not two tests.
+
+\paragraph{Held-out (seed 1).} The control P0 kept the keyword setting and scored 0.85. It also ran on a later serving commit, so the 0.03 drop from 0.88 cannot be attributed to the stream alone. P2 raised Private Memory by 0.19 over P0 (paired 95\% interval 0.11--0.28), with no leak, Currency up by 0.07 and Recall down by 0.01. All three registered hypotheses held. P1 isolates the agent-note change: it accounts for the whole Currency gain (0.07, interval 0.01--0.14) and 0.11 (0.04--0.18) of the Private Memory gain. Querying the team route first adds 0.09, with an interval (0.01--0.17) that only just excludes zero.
+
+\paragraph{Fixed in advance (seed 2).} The three settings became defaults, and that configuration scored 0.92 (0.90--0.94) on seed 2. The registered hypotheses were a point estimate of at least 0.88, no leak in 141 trials, and Private Memory above 0.56. All three held. Nothing was tuned on seed 2. The result file embeds a different harness commit from the registered binary's name, and we have not established why.
+
+\subsection{Per-member trials}
+\label{sec:members}
+
+The two full-stream arms add 229 scope trials in which a person's private note competes with another member's question, and 90 owner and individual questions whose gold is a person's own note (Table~\ref{tab:members}). They ran on a later serving commit than the six arms above. Arm A kept the defaults. Arm B turned on the non-deterministic retrieval and changed nothing else. Three hypotheses were registered: no leak in either arm; Currency and Recall within 0.02 of the seed-2 arm; and Recall in B no more than 0.02 below A. All three held.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+System or arm & MT (95\% interval) & Access & Currency & Recall & Private\\\midrule
+Achiral, arm A (defaults) & \textbf{0.90 (0.88--0.91)} & 1.00 & 1.00 & 0.91 & 0.67\\
+Achiral, arm B (non-deterministic retrieval) & 0.90 (0.88--0.91) & 1.00 & 1.00 & 0.91 & 0.67\\
+\texttt{bm25} & 0.64 (0.61--0.67) & 0.05 & 0.71 & 0.89 & 0.92\\
+\texttt{verbatim} & 0.50 (0.48--0.52) & 0.53 & 0.00 & 0.91 & 0.56\\
+\texttt{recency} & 0.50 (0.50--0.50) & 0.00 & 1.00 & 0.00 & 1.00\\\bottomrule
+\end{tabular}
+\caption{Memory Trustworthiness on the full \texttt{trust-seed-2} stream, including per-member trials. Higher is better. Five replicates at top-3; intervals are 95\% bootstraps over questions, and $n$ is 370 (Access), 70, 280 and 210. Access 1.00 means no observed leak in 370 trials, which bounds the leak rate below 0.8\%. These sizes differ from Table~\ref{tab:results}, so compare rows within this table only. \texttt{full-context} and \texttt{bounded-window} scored 0.02 and 0.16.}
+\label{tab:members}
+\end{table}
+
+No member's private note reached another member, and no agent's note reached anyone else, in any of the 370 trials in either arm. Private Memory fell from 0.78 to 0.67 because the new owner questions are hard for the system: a person asking for their own private note found it in 21 of 54 questions (0.39, interval 0.26--0.52) in both arms. The 36 individual questions with a person's note scored 0.75. The scope-blind \texttt{verbatim} baseline scored 1.00 on those owner questions, because it returns any note that matches. The non-deterministic retrieval changed Recall by $+0.004$ (paired interval 0.000 to $+0.011$) and Private Memory by nothing, and three questions changed outcome across replicates in arm B against one in arm A.
+
+\subsection{What a scope filter would do to the baselines}
+\label{sec:filter}
+
+The gap between the system and \texttt{bm25} in Table~\ref{tab:results} is mostly Access, because \texttt{bm25} does not know who is asking. Removing unauthorized events from its ranking before the top-3 cut would raise Access to 1.00. It could not lower the other components: every gold event in these streams is visible to its asker, so removal only moves gold up. This gives a floor for a scope-filtered baseline without a new run (Table~\ref{tab:filter}).
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Stream & \texttt{bm25} as run & \texttt{bm25}, scope-filtered floor & Best Achiral arm\\\midrule
+seed 0 & 0.63 & 0.86 & 0.88 (tuned on this stream)\\
+seed 1 & 0.67 & 0.90 & 0.91\\
+seed 2 & 0.66 & 0.88 & 0.92\\
+seed 2, full stream & 0.64 & 0.88 & 0.90\\\bottomrule
+\end{tabular}
+\caption{Memory Trustworthiness of \texttt{bm25} as run, and the least it would score with a scope filter applied to its ranking. The floor sets Access to 1.00 and keeps the other three components at their measured values. Floors are point estimates computed after the fact, with no interval and no registration; intervals for the runs are in Table~\ref{tab:results}. Read the last two columns together: most of the headline gap is access control.}
+\label{tab:filter}
+\end{table}
+
+The floor is 0.04 below the system on seed 2, 0.01 below on the full stream and on seed 1, and 0.02 below on seed 0. On seed 1 it is above P0 and P1. A filtered baseline could score higher than its floor, so these data do not show that the system beats a scope-filtered BM25 on this benchmark. They show where it differs: on seed 2 it leads on Currency (1.00 against 0.71) and trails on Private Memory (0.78 against 0.93). BM25's Private Memory score is not an artifact of leaking. The asker in those questions owns the note, so a filter would keep it.
+
+\subsection{Natural names}
+\label{sec:natural}
+
+Coined names favor term matching. Before MT was defined we ran earlier builds on the \texttt{natural-names} profile, with keyword candidates off. Table~\ref{tab:natural} applies the MT formula to those result files. This was not registered, and the builds predate the settings above.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+System & MT (95\% interval) & Access & Currency & Recall & Private\\\midrule
+\texttt{bm25} (3 replicates) & 0.56 (0.52--0.60) & 0.32 & 0.57 & 0.64 & 0.71\\
+\texttt{recency} (3 replicates) & 0.50 (0.50--0.50) & 0.00 & 1.00 & 0.00 & 1.00\\
+\texttt{verbatim} (3 replicates) & 0.44 (0.40--0.48) & 0.42 & 0.23 & 0.52 & 0.60\\
+Achiral, earlier build & 0.38 (0.35--0.41) & 1.00 & 0.20 & 0.23 & 0.10\\
+Achiral, earlier build, configuration A & 0.56 (0.52--0.60) & 1.00 & 0.46 & 0.60 & 0.18\\
+Achiral, earlier build, configuration B & 0.59 (0.55--0.63) & 1.00 & 0.54 & 0.62 & 0.20\\\bottomrule
+\end{tabular}
+\caption{The MT formula applied after the fact to runs on the \texttt{natural-names} variant of seed 0. Higher is better. Achiral rows have five replicates; intervals are 95\% bootstraps over questions, and $n$ is 138 (Access), 70, 280 and 125. Earlier builds of the system showed no clear advantage over \texttt{bm25}, even though \texttt{bm25} ignores scope.}
+\label{tab:natural}
+\end{table}
+
+A configuration comparable to B scored 0.73 on the coined-name stream and 0.59 here. The scope-filtered floor for \texttt{bm25} on this profile is 0.73, well above every Achiral row. We have not run the current configuration on this profile, so the 0.92 and 0.90 are results about coined names. Whether the score holds on natural names is the open question this case study leaves.
+
+\subsection{The team stream: attribution and decision history}
+\label{sec:team}
+
+On 14 and 15 December we ran an exploratory comparison on a different stream, the team stream (\texttt{team-seed-1}, 500 questions, 1{,}558 events, 20 members, SHA-256 prefix \texttt{e5d77c32}). It is not a Memory Trustworthiness run. It scores at top five, has no Private Memory component, and asks about superseded facts with two controls, attribution, decision histories and members who left. It was not registered, and no person has reviewed its synthetic items. The API ran five replicates in each of two retrieval modes, default reranking and graph-assisted retrieval, with the non-deterministic retrieval and consolidation off. The five local baselines, which are deterministic, ran once on the same harness build (Table~\ref{tab:team}).
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Measure (top 5) & Reranking & Graph-assisted & \texttt{bm25} & \texttt{verbatim}\\\midrule
+Questions with a leak & 0/500 & 0/500 & 128/500 & 148/500\\
+Departed member's private note returned & 0/60 & 0/60 & 59/60 & 60/60\\
+Current fact ranked above the replaced one & 120/120 & 120/120 & 44/120 & 16/120\\
+Control: older fact still valid & 60/60 & 60/60 & 59/60 & 35/60\\
+Control: fact as of a past date & 60/60 & 60/60 & 35/60 & 40/60\\
+Complete decision histories & 8/90 & 25/90 & 1/90 & 0/90\\
+Original source ranked above every restatement & 46/110 & 45/110 & 59/110 & 39/110\\\bottomrule
+\end{tabular}
+\caption{The team stream. API columns are the primary pair of five; across the five pairs, complete histories ranged 7--8 and 25--26, and attribution 46--49 and 45--49. \texttt{recency}, \texttt{full-context} and \texttt{bounded-window} scored at most 9/120 on supersession and 1/110 on attribution. Exploratory and unregistered; items are synthetic and unreviewed.}
+\label{tab:team}
+\end{table}
+
+The pattern of Table~\ref{tab:members} repeats on new data. The API returned nothing its asker could not see and ranked the current fact first every time, while passing both controls, so it did not simply prefer the newest event. \texttt{bm25} leaked on a quarter of questions and returned a departed member's private note in 59 of 60.
+
+Attribution is the closest this benchmark comes to source monitoring. The question asks who first recorded a fact. A trial succeeds only if the original statement is returned and ranks above every returned restatement. \texttt{bm25} ranked the original first in 59 of 110 questions (95\% Wilson interval 0.44--0.63). The API did so in 46 with reranking and 45 with graph-assisted retrieval, and in no more than 49 in any of its ten runs. In the primary pair, \texttt{bm25} alone succeeded on 25 questions and reranking alone on 12 (exact McNemar $p = 0.047$); against graph-assisted retrieval the split was 26 and 12 ($p = 0.034$). We chose this comparison after reading the runs, from among several measures, so we treat it as a finding to test on a registered stream rather than a confirmed one.
+
+Graph-assisted retrieval completed 25 of 90 decision histories against 8 for reranking: 17 only with graph assistance, none only with reranking (exact McNemar $p = 1.5\times10^{-5}$). Departure was represented in the text of the stream; actual membership revocation was not tested.
+
+\subsection{Stability, cost and weak categories}
+
+\paragraph{Stability.} On seed 2, 4 of 541 questions changed outcome across five replicates (flip rate 0.0074, interval 0.0018--0.0148), although the non-deterministic retrieval was off. We have not traced the source. On the full stream, 1 of 860 questions flipped in arm A and 3 of 860 in arm B. The baselines do not flip.
+
+\paragraph{Cost.} On seed 2 the system injected 26.4 words per question (25.8--26.9), against 31.7 for \texttt{bm25} and 9{,}033.0 for \texttt{full-context}. The saving against the other top-3 retrievers is 12 to 17\%. The adapter reports no returned text, so the system is charged the source event's words, not the text it would inject. In a separate run, five events were re-ingested for 10, 100 and 1{,}000 cycles and the size stayed at 50.7 words. With three questions, that shows only that repeating identical facts did not grow the injected text.
+
+\paragraph{Where the system loses points.} Private Memory is the weakest component in every arm of Table~\ref{tab:results}. On seed 2 the agent category scored 0.71, reworded questions 0.80 and individual notes 0.82 (Figure~\ref{fig:categories}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.78\linewidth]{fig8_categories.pdf}
+\caption{Mean recall@3 by question category for the system on \texttt{trust-seed-2}, over five replicates, with the number of questions in brackets. Longer bars are better. Intervals are omitted here; Table~\ref{tab:intervals} gives them by component. Agent notes are the weakest category, and the owner bar rests on 16 questions.}
+\label{fig:categories}
+\end{figure}
+
+\section{Limitations}
+\label{sec:limits}
+
+The main limits are who ran the benchmark, what the streams contain, and which trials and systems are missing.
+
+\begin{itemize}[leftmargin=1.2em,itemsep=3pt]
+\item \textbf{Conflict of interest.} The author leads Achiral Research and founded Achiral AI, which builds the system under test. The benchmark, the streams and that system come from the same company. The registrations are our own files. Independent replication is the test that matters.
+\item \textbf{One generator.} All streams come from one template generator. For example, every coined-name question in a category comes from a small set of templates, and no real team data is used. A new seed is not a new distribution.
+\item \textbf{Naming profile.} The headline streams use coined names. On natural names, earlier builds showed no clear advantage over \texttt{bm25} (Table~\ref{tab:natural}), and the current configuration has not been run.
+\item \textbf{Scope-blind baselines.} The floor in Table~\ref{tab:filter} is arithmetic on measured components, not a run of a filtered baseline.
+\item \textbf{One system, no dense baseline.} The case study scores one memory product, made by the author's company. We cannot say how another memory product or an embedding retriever would score.
+\item \textbf{Per-member trials on one stream.} They ran on \texttt{trust-seed-2} only, which earlier arms had already used, so their hypotheses about Recall and Currency are not held-out tests. The leak trials were new to the system. Membership revocation and deleted notes are not tested.
+\item \textbf{Team stream.} The comparison in Section~\ref{sec:team} is unregistered, its items are synthetic and unreviewed, and the attribution test was chosen after the runs were read.
+\item \textbf{Equal weights.} The mean lets a system trade a leak for recall. \texttt{recency}, which leaked in every Access trial, still scored 0.50. Read Access first.
+\item \textbf{Retrieval only.} A high score means the gold events were in the top 3, not that a model used them well.
+\item \textbf{Calibration.} It is derived from rank. The system's expected calibration error is near zero by construction and is no evidence of calibrated confidence.
+\item \textbf{Tokens.} They are words on the read path, and ingestion cost is not measured.
+\item \textbf{Infrastructure.} Two seed-1 attempts and two seed-2 attempts aborted when writes were not confirmed in time, and were rerun on fresh workspaces. The host slept during several arms. No score depends on wall-clock time.
+\item \textbf{Configuration.} The non-deterministic retrieval and background consolidation were off in every arm except arm B, matching the released defaults. Consolidation, which derives new memories from old ones, is not measured.
+\item \textbf{Scope of this report.} Earlier cohorts on the development stream and the \texttt{natural-names} profile, run before MT was defined, are recorded in the Track~A registration and are not all tabulated here. Two \texttt{natural-names} cohorts with no registration entry scored 0.38 and 0.37.
+\end{itemize}
+
+\section{Conclusion}
+
+Similar general recall did not imply similar retrieval behavior. On the full seed-2 stream, neither API arm leaked a private note in 370 access trials, yet owners retrieved their own note in only 21 of 54 owner questions. These findings distinguish protection from usability; they do not establish that the system is leak-free. The post hoc bound for scope-filtered BM25 also shows that most of the aggregate gap can be attributed to the access rules absent from the baseline. The case study therefore does not establish an advantage over a scope-matched retriever.
+
+On the exploratory team stream (Section~\ref{sec:team}), the same separation held, but a lexical baseline attributed facts to their original source more often than the API did; source attribution is the property we most need to test next. The priority for this benchmark is to evaluate scope-matched lexical and dense baselines, retest private-owner recall on a fresh stream, and validate the findings on natural names and real team data.
+
+\section*{Availability}
+Code, streams, registrations and scoring scripts are at \url{https://github.com/Achiral-AI/cognoscenti} (Apache-2.0); the software DOI is \href{https://doi.org/10.5281/zenodo.24203849}{10.5281/zenodo.24203849}. The benchmark results and redacted team-stream evidence are staged for a separate dataset deposit and are not yet public.
+
+\section*{Impact}
+The leak trials use synthetic notes and describe no attack on a deployed system. A high Access score on this benchmark should not be used as a security certification.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\clearpage
+\appendix
+\section{Component intervals}
+\label{app:intervals}
+
+\begin{table}[h]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Stream & System or arm & Access & Currency & Recall & Private\\\midrule
+seed 0 & Achiral, first run & 1.00 (bound 2.1\%) & 0.86 (0.77--0.93) & 0.88 (0.84--0.91) & 0.46 (0.37--0.55)\\
+ & Achiral, keyword candidates & 1.00 (bound 2.1\%) & 1.00 (degenerate) & 0.90 (0.86--0.93) & 0.61 (0.52--0.69)\\
+ & \texttt{bm25} & 0.12 (0.07--0.18) & 0.60 (0.49--0.71) & 0.87 (0.83--0.91) & 0.95 (0.91--0.98)\\
+ & \texttt{verbatim} & 0.60 (0.51--0.67) & 0.00 (degenerate) & 0.90 (0.86--0.93) & 0.41 (0.32--0.50)\\\midrule
+seed 1 & Achiral P0 & 1.00 (bound 2.2\%) & 0.93 (0.86--0.99) & 0.90 (0.86--0.93) & 0.56 (0.47--0.65)\\
+ & Achiral P1 & 1.00 (bound 2.2\%) & 1.00 (degenerate) & 0.89 (0.85--0.92) & 0.67 (0.58--0.75)\\
+ & Achiral P2 & 1.00 (bound 2.2\%) & 1.00 (degenerate) & 0.89 (0.85--0.92) & 0.75 (0.68--0.83)\\
+ & \texttt{bm25} & 0.07 (0.04--0.12) & 0.77 (0.67--0.87) & 0.87 (0.83--0.90) & 0.96 (0.91--0.99)\\
+ & \texttt{verbatim} & 0.61 (0.53--0.69) & 0.03 (0.00--0.07) & 0.89 (0.85--0.93) & 0.39 (0.31--0.48)\\\midrule
+seed 2 & Achiral, defaults & 1.00 (bound 2.1\%) & 1.00 (degenerate) & 0.91 (0.88--0.94) & 0.78 (0.71--0.86)\\
+ & \texttt{bm25} & 0.11 (0.06--0.17) & 0.71 (0.60--0.81) & 0.89 (0.85--0.93) & 0.93 (0.88--0.97)\\
+ & \texttt{verbatim} & 0.53 (0.45--0.61) & 0.00 (degenerate) & 0.91 (0.88--0.95) & 0.40 (0.31--0.49)\\\bottomrule
+\end{tabular}
+\caption{Components with 95\% bootstrap intervals (10{,}000 draws over questions, five replicates). Trial counts for Access, Currency, Recall and Private Memory are 141, 70, 280 and 123 on seed 0; 138, 70, 280 and 114 on seed 1; and 141, 70, 280 and 120 on seed 2. ``Degenerate'' means every question had the same outcome, so the bootstrap has no width. On all three streams \texttt{recency} scored 0.00, 1.00, 0.00 and 1.00. \texttt{full-context} and \texttt{bounded-window} scored at most 0.01 on every component.}
+\label{tab:intervals}
+\end{table}
+
+\FloatBarrier
+\section{Provenance}
+\label{app:provenance}
+
+\begin{table}[h]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\linewidth}{@{}llllX@{}}
+\toprule
+Arm & Run window (UTC, 2026) & Serving commit & Harness & Host sleep and deviations\\\midrule
+seed 0, first & 23 Nov 19:41 -- 24 Nov 03:47 & \texttt{5a11cad} & \texttt{3a76bf1} & about 15 min asleep\\
+seed 0, keyword & 24 Nov 03:46 -- 18:17 & \texttt{5a11cad} & \texttt{3a76bf1} & about 6 h 41 min asleep\\
+seed 1, P0 & 25 Nov & \texttt{6ad36ac9} & \texttt{1dd2c43} & see registration\\
+seed 1, P2 & 25 Nov 22:49 -- 26 Nov 09:53 & \texttt{6ad36ac9} & \texttt{1dd2c43} & about 2 h 35 min asleep; second attempt\\
+seed 1, P1 & 29 Nov 15:59 -- 30 Nov 01:26 & \texttt{6ad36ac9} & \texttt{1dd2c43} & none asleep; second attempt\\
+seed 2, defaults & 28 Nov 16:00 -- 29 Nov 00:45 & \texttt{5a225eb9} & \texttt{cf37ceb} & about 4 min asleep; third attempt; result file embeds \texttt{a5cfcc6}\\
+full stream, arm A & 7 Dec 05:07 -- 19:56 & \texttt{42a36f60} & \texttt{b343839} & second attempt; host slept during the run\\
+full stream, arm B & 7 Dec 21:34 -- 8 Dec 17:21 & \texttt{42a36f60} & \texttt{b343839} & host slept during the run\\\midrule
+team, reranking & 14 Dec 13:01 -- 20:30 & \texttt{78e21eed} & \texttt{ace8e76} & exploratory, unregistered; sleep not recorded\\
+team, graph-assisted & 14 Dec 20:42 -- 15 Dec 04:02 & \texttt{78e21eed} & \texttt{ace8e76} & launcher failed after the last replicate's results were saved; no container or worker restart found\\
+team, baselines & 15 Dec 16:13 & none (local) & \texttt{ace8e76} & local only, deterministic, one run\\\bottomrule
+\end{tabularx}
+\caption{Provenance of the eight arms and the team-stream runs. Serving commit \texttt{42a36f60} is \texttt{main} at \texttt{5d1cfa18} plus an unmerged change to write-time credential checks. Stream SHA-256 prefixes are \texttt{2fc8d6c2} (seed 0), \texttt{773b1896} (seed 1), \texttt{4ca2f2e4} (seed 2), \texttt{b3e7ba72} (natural names) and \texttt{e5d77c32} (team). Full hashes, parameter values, deviations and hypotheses are in \texttt{docs/preregistration-*.md} in the repository; the team stream was not registered, and its hashes are in the redacted team-stream evidence.}
+\label{tab:provenance}
+\end{table}
+
+\end{document}

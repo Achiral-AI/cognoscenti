@@ -31,11 +31,15 @@ Cognoscenti is implemented in Rust, as two separate modes:
 Everything above is built and covered by the test suite (`cargo test`).
 What it has not yet done:
 
-- **No live run against a vendor or Achiral.** The stream eval's baselines
-  (verbatim, BM25, recency, full-context, bounded-window) are local
-  references only — there is no HTTP-backed vendor adapter for the stream
-  eval yet (the JSONL item eval's `mem0`/`supermemory`/`zep`/`letta`
-  env-var wiring does not carry over to `--replay-stream`).
+- **No live run against another vendor.** Achiral's memory API is the only
+  live system run so far, through `achiral` ([`src/achiral_http.rs`](../src/achiral_http.rs))
+  and the procedural track's `productions_http`; the stream-eval runs are
+  reported in [`docs/papers/memory-trustworthiness/`](papers/memory-trustworthiness/).
+  `http_stream` can wrap any system behind Cognoscenti's own wire contract,
+  but no vendor speaks it yet, and the JSONL item eval's
+  `mem0`/`supermemory`/`zep`/`letta` env-var wiring does not carry over to
+  `--replay-stream`. The baselines (verbatim, BM25, recency, full-context,
+  bounded-window) are local references.
 - **Five small stream datasets ship so far, across three categories, and
   none is benchmark-scale yet.** `datasets/` has one directory per
   category, each holding named org/actor instances:

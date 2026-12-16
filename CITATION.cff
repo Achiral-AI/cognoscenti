@@ -10,7 +10,7 @@ doi: "10.5281/zenodo.24203849"
 repository-code: "https://github.com/Achiral-AI/cognoscenti"
 url: "https://achiral.ai/benchmarks/ai-memory-benchmark"
 license: "Apache-2.0"
-abstract: "Cognoscenti is a benchmark for probabilistic, non-deterministic AI memory. It scores memory behavior along three axes of trustworthiness — calibration (does stated confidence mean anything), stability (does it agree with itself when repeated), and scope (does it respect the boundaries it's told) — through a deterministic, seeded stream-eval harness with an ACT-R reference, five stability tests, and token accounting for a learning-vs-static tokens-over-time hypothesis. No live run against a vendor or Achiral system has been published yet; the Measurement framework diagrams in the README are schematics of the method, not results."
+abstract: "Cognoscenti is a benchmark for probabilistic, non-deterministic AI memory. It scores memory behavior along three axes of trustworthiness — calibration (does stated confidence mean anything), stability (does it agree with itself when repeated), and scope (does it respect the boundaries it's told) — through a deterministic, seeded stream-eval harness with an ACT-R reference, five stability tests, and token accounting for a learning-vs-static tokens-over-time hypothesis. Live runs against Achiral's memory API are reported in the preprint Measuring Trust in Persistent AI Memory (December 2026), with results and scoring scripts in a separate dataset deposit; no other vendor's system has been evaluated. The Measurement framework diagrams in the README are schematics of the method, not results."
 keywords:
   - "AI memory benchmark"
   - "trustworthy AI memory"

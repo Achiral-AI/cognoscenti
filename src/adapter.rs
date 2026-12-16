@@ -4,8 +4,10 @@
 //! crate today ignores `actor` entirely, which is what makes "ignoring
 //! scope" a measured leak rate (`leak_trials`) rather than an assumption. A
 //! real adapter that wants to enforce scope filters using `actor` itself.
-//! The rest of the full contract (`answer`, `use`, `settle`, and
-//! HTTP-backed vendor/Achiral systems) is a later phase, not this one.
+//! `answer`, `use_feedback` and `settle` have no-op defaults for systems
+//! that lack them. HTTP-backed systems live in `achiral_http` (Achiral's
+//! memory API), `productions_http` (the procedural track's arm built on it)
+//! and `http_stream` (any system behind Cognoscenti's own wire contract).
 
 use crate::achiral_http::AchiralHttpSystem;
 use crate::baselines::build_baseline;
