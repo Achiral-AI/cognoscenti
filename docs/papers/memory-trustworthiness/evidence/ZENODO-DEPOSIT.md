@@ -15,7 +15,7 @@ Both API arms scored 0.90 on Memory Trustworthiness; no private note leaked
 in 370 access trials, while owners retrieved their own note on 21 of 54 owner
 questions. The December 14 team-stream export is a separate exploratory diagnostic,
 not another Memory Trustworthiness run; it includes the December 15 rerun of
-the local baselines on the same stream and harness build. No other vendor products were evaluated.
+the local baselines on the same stream and harness build. A third, registered set of runs on a new stream (December 16–17) tested background consolidation and non-deterministic retrieval; no arm returned a private note to anyone else. No other vendor products were evaluated.
 
 **Related software:** https://doi.org/10.5281/zenodo.24203849
 

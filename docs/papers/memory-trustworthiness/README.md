@@ -29,9 +29,5 @@ See `ARXIV-SUBMISSION.md` and `evidence/ZENODO-DEPOSIT.md`.
 | Filtered `bm25` floor | `MT + (1 - Access) / 4`; every gold event is visible to its asker in all streams (710 per stream checked) |
 | Per-member table | `mt_score_userscope.py` on `results/user-scope-2026-12/{usc-a-rerun,usc-b-rerun,baselines-full-s2}` with the seed-2 stream |
 | Natural-names table | `mt_score.py` on `natural-names-baselines`, `interleave/natural-i0`, `b2/b2-r1`, `b2/b2-r025`; the unregistered pair is `ct12/` |
-| Team stream section (Table 6), its sentence in the conclusion, and the team rows of Table 8 | `evidence/track-c-2026-12-14-redacted.tar.gz` preserves the API primary-pair counts, stability checks, baseline counts and per-question attribution outcomes. Generated from `results/track-c-2026-12/diagnostic-1214/` and `results/track-c-2026-12/baselines-ace8e76/` (both gitignored) with `evidence/export_dec14.py <diagnostic> <baselines> <out>`. The archive has not been deposited. |
-
-## Also out of date, to fix in the same change as the deposit
-
-- `CITATION.cff` and `.zenodo.json` abstracts still say no live run has been published.
-- `docs/implementation.md` says there is no live run against Achiral.
+| Team stream section (Table 6), its sentence in the conclusion, and the team rows of Table 10 | `evidence/track-c-2026-12-14-redacted.tar.gz` preserves the API primary-pair counts, stability checks, baseline counts and per-question attribution outcomes. Generated from `results/track-c-2026-12/diagnostic-1214/` and `results/track-c-2026-12/baselines-ace8e76/` (both gitignored) with `evidence/export_dec14.py <diagnostic> <baselines> <out>`. The archive has not been deposited. |
+| trust-seed-4 section (Tables 7 and 8), the Configuration limitation and the seed-4 rows of Table 10 | Registered scores: `docs/reports/mt-defaults-2026-12/analyze.py` on `results/mt-defaults-2026-12/{defaults,consolidation,noise-025,noise-080}.results.json` with the trust-seed-4 stream; output in `analysis.txt`. Baselines (incl. `bm25-scoped`): `results/mt-defaults-2026-12/baselines.results.json`. Joint intervals, workspace spread, order envelope, tie counts and the paired baseline comparison: `supplement.py`, output in `supplement.txt`. Registration `docs/preregistration-consolidation-noise-2026-12.md`; harness `f5c6546` (arms), `b5b4747` (baselines, `supplement.py`) |

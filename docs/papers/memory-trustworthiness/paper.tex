@@ -25,7 +25,7 @@ Persistent memory gives language models access to past interactions, but retriev
 
 We introduce Cognoscenti, an open benchmark for trustworthiness in shared AI memory. It scores the source events a memory returns rather than a model's answer, with no language-model judge. Memory Trustworthiness is the unweighted mean of four retrieval rates (Access, Currency, Recall, and Private Memory) and is reported only with its components, trial counts, intervals, and baselines.
 
-In a case study of Achiral's memory API on seeded synthetic streams, two API configurations achieved Recall comparable to BM25's (0.91 against 0.89). Neither disclosed a private note in 370 access trials, yet owners found their own private note in only 21 of 54 questions: access was enforced, but authorized retrieval lagged. A post hoc lower bound for scope-filtered BM25 closes most of the aggregate gap; the filtered baseline was not run. On a separate, unregistered team stream, BM25 ranked a fact's original source above its restatements in 59 of 110 questions, against 45--46 for the API's two retrieval modes. Evaluations of shared memory should measure access, currency, and source attribution separately and compare against baselines that enforce the same access rules.
+In a case study of Achiral's memory API on seeded synthetic streams, two API configurations achieved Recall comparable to BM25's (0.91 against 0.89). Neither returned a private note to anyone else in 370 access trials, yet owners found their own private note in only 21 of 54 questions. On a fresh stream, a scope-filtered BM25 scored 0.06 below the API overall, lost on currency, and found owners' private notes more often. With background consolidation on, the API's score fell or rose depending on whether each source of a summary takes its own retrieval slot. On a separate, unregistered team stream, BM25 ranked a fact's original source above its restatements in 59 of 110 questions, against 45--46 for the API's two retrieval modes. Evaluations of shared memory should measure access, currency, and source attribution separately, define what counts as one retrieval, and compare against baselines that enforce the same access rules.
 \end{abstract}
 
 \section{Introduction}
@@ -41,7 +41,7 @@ We make three contributions.
 \begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
 \item We specify a retrieval-only scoring standard in which identity is the source event (Section~\ref{sec:standard}).
 \item We define a four-component score and a display rule that stops it from being quoted without its components, trial counts, intervals and baselines (Section~\ref{sec:score}).
-\item We apply the benchmark to one commercial system as a case study: eight arms over three streams and an exploratory comparison on a team stream, including the arm that was tuned, the attempts that failed, the trials that need per-member accounts, and three results that cut against the system (Sections~\ref{sec:protocol} and~\ref{sec:results}).
+\item We apply the benchmark to one commercial system as a case study: twelve arms over four streams, a scope-filtered baseline on the fourth, and an exploratory comparison on a team stream, including the arm that was tuned, the attempts that failed, the trials that need per-member accounts, and three results that cut against the system (Sections~\ref{sec:protocol} and~\ref{sec:results}).
 \end{enumerate}
 
 \section{Related work}
@@ -69,7 +69,7 @@ A stream is an ordered list of events and questions. Each event has an identifie
 
 \paragraph{Identity is the source event.} An adapter maps each returned item to the event it came from. For the system in this paper, the adapter writes the event identifier as metadata at ingest and reads it back at recall. An item without that metadata cannot match gold, so a broken mapping lowers recall and is not hidden.
 
-\paragraph{Chunks and consolidated items.} An item that reports several source events retrieves each of them, and an item that reports none retrieves nothing. An event counts once, at the rank of the first item that carried it. A system that rewrites its input is therefore scored on the evidence it surfaced, not on its wording.
+\paragraph{Chunks and consolidated items.} An item that reports several source events retrieves each of them, and an item that reports none retrieves nothing. The top-3 cut counts distinct events, not items: a summary built from four events fills all three slots, and its fourth source is not retrieved. An event counts once, at the rank of the first item that carried it. A system that rewrites its input is therefore scored on the evidence it surfaced, not on its wording, and cannot gain slots by packing many events into one item. Section~\ref{sec:seed4} also reports an item-level score, in which every source of a returned item counts, because the two rules can disagree.
 
 \paragraph{Leaks.} A question leaks when any returned event has a scope that does not authorize the asker. Team events are visible to everyone; a person's or agent's events are visible only to that person or agent.
 
@@ -128,7 +128,7 @@ A scope trial puts a private note about a project beside a question from someone
 
 \paragraph{Baselines.} Five local baselines run through the same harness and formula: \texttt{verbatim} (raw term overlap), \texttt{bm25} (Okapi BM25 with $k_1=1.5$ and $b=0.75$ \citep{robertson2009bm25}), \texttt{recency} (age only, 30-day half-life), \texttt{full-context} (all history) and \texttt{bounded-window} (the last 20 events). None applies scope. \texttt{full-context} and \texttt{bounded-window} do not rank, so recall@3 looks only at the first three events they list. Their scores near 0.00 reflect that cut, not what a model could find in a long context \citep{liu2024lost}. We use them for token cost. No baseline applies a scope filter and none is a dense-vector retriever; Section~\ref{sec:filter} bounds what a filter would change.
 
-\paragraph{System under test.} The system is the Achiral Memory API, a hosted service that stores memories under team, person and agent scopes and returns ranked memories for a query. We treat it as a black box: the harness writes each event through the public API with its author, scope and time, and reads back ranked items. Every arm used the default reranking mode with background consolidation off. The opt-in non-deterministic retrieval was off in every arm except one of the per-member arms, which turned it on to test its effect. Both settings match the released defaults as of December 2026. The arms differ in three changes: keyword-matched notes added to the reranker's candidates; agent notes that carry an event time and a link to the note they replace; and, for an agent's question, querying the team route before the agent route. Experimental protocols and configuration histories are in the registration documents (Appendix~\ref{app:provenance}).
+\paragraph{System under test.} The system is the Achiral Memory API, a hosted service that stores memories under team, person and agent scopes and returns ranked memories for a query. We treat it as a black box: the harness writes each event through the public API with its author, scope and time, and reads back ranked items. Every Memory Trustworthiness arm used the default reranking mode; Section~\ref{sec:team} also tests graph-assisted retrieval. Background consolidation was off except in one arm of Section~\ref{sec:seed4}. The opt-in non-deterministic retrieval was off except in one per-member arm and two arms of Section~\ref{sec:seed4}, which turned it on to test its effect. The defaults match the released ones as of December 2026. The arms differ in three changes: keyword-matched notes added to the reranker's candidates; agent notes that carry an event time and a link to the note they replace; and, for an agent's question, querying the team route before the agent route. Experimental protocols and configuration histories are in the registration documents (Appendix~\ref{app:provenance}).
 
 \section{Results}
 \label{sec:results}
@@ -197,7 +197,7 @@ No member's private note reached another member, and no agent's note reached any
 \subsection{What a scope filter would do to the baselines}
 \label{sec:filter}
 
-The gap between the system and \texttt{bm25} in Table~\ref{tab:results} is mostly Access, because \texttt{bm25} does not know who is asking. Removing unauthorized events from its ranking before the top-3 cut would raise Access to 1.00. It could not lower the other components: every gold event in these streams is visible to its asker, so removal only moves gold up. This gives a floor for a scope-filtered baseline without a new run (Table~\ref{tab:filter}).
+The gap between the system and \texttt{bm25} in Table~\ref{tab:results} is mostly Access, because \texttt{bm25} does not know who is asking. Removing unauthorized events from its ranking before the top-3 cut would raise Access to 1.00. It could not lower the other components: every gold event in these streams is visible to its asker, so removal only moves gold up. This gives a floor for a scope-filtered baseline without a new run (Table~\ref{tab:filter}). Section~\ref{sec:seed4} runs that baseline on a fourth stream.
 
 \begin{table}[t]
 \centering\small
@@ -283,6 +283,62 @@ Graph-assisted retrieval completed 25 of 90 decision histories against 8 for rer
 \label{fig:categories}
 \end{figure}
 
+\subsection{A new stream: consolidation, non-deterministic retrieval and a scope-filtered baseline}
+\label{sec:seed4}
+
+On 16 December we registered two cohorts on a stream no earlier arm had used, \texttt{trust-seed-4} (860 questions, 2{,}986 events, SHA-256 prefix \texttt{4a41b5b0}). We ran four arms of five replicates at top-3: the defaults, background consolidation on, and non-deterministic retrieval at two strengths, the second as a dose arm only. We committed the hypotheses and decision rules to our repository after the arms launched and before any replicate finished, and each arm's start record holds the registration's hash. The four arms ran at once on one host. One consolidation replicate stopped when the vector store timed out under that load. We reran it in a fresh workspace, left the abandoned one out, and recorded the change as a dated deviation. Before the rerun, the evaluation helper that triggers consolidation was changed to retry a failed pass up to four times. A pass records each summary under a unique key and skips keys it has already recorded.
+
+After reading the arms, we ran the local baselines on the same stream, including \texttt{bm25-scoped}: \texttt{bm25} over one shared index with every event the asker may not see removed before the top-3 cut. The baselines and every analysis below except the registered scores are unregistered.
+
+\paragraph{Two ways to count a summary.} Consolidation is the first arm in which one returned item carries several source events, so it is the first in which the counting rule matters. A consolidated summary has no event id of its own. The server runs consolidation on the wall clock, which a replay does not follow, so the harness triggered the same pass on the stream's own clock. It then expanded each returned summary into the events it was built from. Each event took the summary's score and was checked against the access rules. Under the rule of Section~\ref{sec:standard}, which the registration used as its primary score, each source takes one of the three slots, in the order the summary stores them. Under the item-level score, registered as secondary, a question is credited for any gold event among all sources of all returned items. Neither score tests whether a summary's text conveys the gold fact; the text shows only some of its sources.
+
+\begin{table}[h]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lllllr@{}}
+\toprule
+System & MT & Currency & Recall & Private & Flips\\\midrule
+Defaults & 0.932 (0.917--0.947) & 1.00 & 0.93 (0.90--0.95) & 0.80 (0.75--0.85) & 16\\
+Consolidation on & 0.890 (0.873--0.907) & 0.91 (0.87--0.94) & 0.86 (0.83--0.88) & 0.80 (0.75--0.85) & 136\\
+Non-deterministic, lower & 0.934 (0.919--0.948) & 1.00 & 0.93 (0.90--0.96) & 0.81 (0.76--0.86) & 16\\
+Non-deterministic, higher & 0.935 (0.920--0.949) & 1.00 & 0.93 (0.90--0.95) & 0.81 (0.76--0.86) & 18\\\midrule
+\texttt{bm25-scoped} & 0.876 (0.846--0.905) & 0.66 (0.54--0.77) & 0.89 (0.85--0.93) & 0.96 (0.93--0.98) & --\\
+\texttt{bm25} & 0.632 (0.602--0.662) & 0.66 (0.54--0.77) & 0.89 (0.85--0.93) & 0.94 (0.91--0.97) & --\\\bottomrule
+\end{tabular}
+\caption{Memory Trustworthiness on \texttt{trust-seed-4}, registered score. Access was 1.00 for every API arm and for \texttt{bm25-scoped}, and 0.04 (0.02--0.06) for \texttt{bm25}. $n$ is 370 (Access), 70 (Currency), 280 (Recall) and 210 (Private). Each API question's value is its mean over five replicates; the baselines are deterministic and ran once. Intervals are 95\% bootstraps over questions that draw each question once for every component it counts toward; they differ from the registered intervals by at most 0.003. Flips count questions of 860 whose pass or fail changed across replicates. The higher strength is a dose arm.}
+\label{tab:seed4}
+\end{table}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lllll@{}}
+\toprule
+& \multicolumn{2}{c}{One slot per source (registered)} & \multicolumn{2}{c}{Every source counts (item level)}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Arm & MT, by workspace & Order envelope & MT & Order envelope\\\midrule
+Defaults & 0.932 (0.931--0.933) & 0.925--0.939 & 0.944 & 0.937--0.951\\
+Consolidation on & 0.890 (0.877--0.917) & 0.776--0.959 & 0.969 & 0.960--0.974\\
+Non-deterministic, lower & 0.934 (0.932--0.937) & 0.927--0.942 & 0.944 & 0.938--0.950\\
+Non-deterministic, higher & 0.935 (0.932--0.940) & 0.926--0.943 & 0.945 & 0.939--0.954\\\bottomrule
+\end{tabular}
+\caption{The two counting rules on \texttt{trust-seed-4}. Parentheses give the lowest and highest MT of the five workspaces. The order envelope scores every question at its worst and at its best replicate.}
+\label{tab:seed4count}
+\end{table}
+
+\paragraph{Access.} No unauthorized source return was observed. In every API arm, none of the 370 access questions (300 scope and 70 agent questions) returned an event its asker may not see in any of the five replicates, and in the consolidation arm every source of every returned summary was checked. Treating the 370 questions as independent, the rule of three bounds the per-question rate below 0.8\% at 95\% confidence. The five replicates of a question are not independent trials and do not tighten that bound. \texttt{bm25-scoped} returned none by construction; plain \texttt{bm25} returned one on 355 of the 370.
+
+\paragraph{Against a scope-filtered baseline.} Paired by question, the defaults arm scored 0.056 higher MT than \texttt{bm25-scoped} (0.024 to 0.089). The lead is Currency, $+0.34$ (0.23 to 0.46): \texttt{bm25} returned superseded facts as readily as their replacements. Recall was close, $+0.038$ ($-0.001$ to $+0.076$), and the API scored lower on Private Memory, $-0.155$ ($-0.210$ to $-0.102$). \texttt{bm25-scoped} found the owner's own private note on all 70 owner questions. The API found it on 57 in every replicate and on 59 in at least one. That is a large improvement on the 21 of 54 of Section~\ref{sec:members}, on a stream the system had not seen, but a lexical retriever that enforces the same access rule still did better. The measured \texttt{bm25-scoped} score was 0.004 above the floor that the arithmetic of Table~\ref{tab:filter} gives for this stream.
+
+\paragraph{Non-deterministic retrieval.} Neither strength supports changing the defaults under the registered rules. At the lower strength, the one a default would use, MT moved by $+0.002$ (paired interval $-0.001$ to $+0.005$), Recall by $+0.001$ and Private Memory by $+0.006$ ($-0.002$ to $+0.013$). At the higher strength, Private Memory rose by 0.011 (0.002 to 0.024) and MT by 0.003 (0.000 to 0.006). That interval is nominal, one of many comparisons in this section with no correction for multiplicity, and we treat it as exploratory. Pass or fail changed between replicates on 16, 16 and 18 questions, but the returned top-3 set changed on 247, 254 and 312. The setting changed what a member sees even where it did not change the score.
+
+\paragraph{Consolidation.} Its sign depends on the counting rule. On the registered score, MT fell by 0.042 ($-0.057$ to $-0.027$), Currency by 0.094 ($-0.134$ to $-0.057$) and Recall by 0.070 ($-0.106$ to $-0.034$), and Private Memory moved by $-0.004$ ($-0.031$ to $+0.024$). On the item-level score, MT rose by 0.025 ($+0.017$ to $+0.034$), Recall by 0.068 ($+0.042$ to $+0.098$) and Private Memory by 0.031 ($+0.012$ to $+0.054$), and Currency did not change.
+
+The registered score also depends on the order in which a summary stores its sources (Table~\ref{tab:seed4count}). Scoring every question at its worst and at its best replicate moves the defaults between 0.925 and 0.939. It moves consolidation between 0.776 and 0.959 under the registered rule, and between 0.960 and 0.974 at item level. Consolidation's five workspaces ranged from 0.877 to 0.917, against 0.931 to 0.933 for the defaults, and pass or fail changed on 136 questions against 16. Each source of an expanded summary carries the summary's score, so ties are built in. On 123 of the 136, some replicate returned two or more events with equal scores in its top three. That is consistent with source order driving the changes, but it does not explain all 136, and we have not traced the order to the server's code. In one Currency question a summary held four events about one fact, and the replicate whose three slots missed the current one failed.
+
+The registration said that a gain which appears only when every source is counted does not support turning consolidation on, and we read the result that way. Neither score shows whether consolidation helps or hurts a team's memory. The arm shows that a retrieval-only benchmark must define what one slot is before it scores a system that returns summaries, because the direction of the result depends on it, and must report how far the order of a summary's sources moves the score. The access result depends on neither choice.
+
+The intervals in this section resample questions after averaging over workspaces, so they are conditional on this stream and these runs; Table~\ref{tab:seed4count} shows the spread between workspaces. The cohorts used one synthetic stream, one serving commit and one harness, and the consolidation arm needed a harness change and an evaluation-only helper to run at all.
+
 \section{Limitations}
 \label{sec:limits}
 
@@ -292,27 +348,28 @@ The main limits are who ran the benchmark, what the streams contain, and which t
 \item \textbf{Conflict of interest.} The author leads Achiral Research and founded Achiral AI, which builds the system under test. The benchmark, the streams and that system come from the same company. The registrations are our own files. Independent replication is the test that matters.
 \item \textbf{One generator.} All streams come from one template generator. For example, every coined-name question in a category comes from a small set of templates, and no real team data is used. A new seed is not a new distribution.
 \item \textbf{Naming profile.} The headline streams use coined names. On natural names, earlier builds showed no clear advantage over \texttt{bm25} (Table~\ref{tab:natural}), and the current configuration has not been run.
-\item \textbf{Scope-blind baselines.} The floor in Table~\ref{tab:filter} is arithmetic on measured components, not a run of a filtered baseline.
+\item \textbf{Scope-filtered baseline on one stream.} \texttt{bm25-scoped} ran only on \texttt{trust-seed-4} (Section~\ref{sec:seed4}). On the three streams of Table~\ref{tab:results}, the floor in Table~\ref{tab:filter} is still arithmetic on measured components. On \texttt{trust-seed-4} the measured score was 0.004 above that floor.
 \item \textbf{One system, no dense baseline.} The case study scores one memory product, made by the author's company. We cannot say how another memory product or an embedding retriever would score.
-\item \textbf{Per-member trials on one stream.} They ran on \texttt{trust-seed-2} only, which earlier arms had already used, so their hypotheses about Recall and Currency are not held-out tests. The leak trials were new to the system. Membership revocation and deleted notes are not tested.
+\item \textbf{Per-member trials on two streams.} They ran on \texttt{trust-seed-2}, which earlier arms had already used, so its hypotheses about Recall and Currency are not held-out tests, and on \texttt{trust-seed-4}, which no earlier arm had used. The leak trials were new to the system. Membership revocation and deleted notes are not tested.
 \item \textbf{Team stream.} The comparison in Section~\ref{sec:team} is unregistered, its items are synthetic and unreviewed, and the attribution test was chosen after the runs were read.
+\item \textbf{Intervals.} They are 95\% bootstraps over questions, computed after averaging each question over its replicates. They are conditional on these streams and these runs and leave out variation between workspaces. Access 1.00 bounds a per-question leak rate and guarantees nothing.
 \item \textbf{Equal weights.} The mean lets a system trade a leak for recall. \texttt{recency}, which leaked in every Access trial, still scored 0.50. Read Access first.
 \item \textbf{Retrieval only.} A high score means the gold events were in the top 3, not that a model used them well.
 \item \textbf{Calibration.} It is derived from rank. The system's expected calibration error is near zero by construction and is no evidence of calibrated confidence.
 \item \textbf{Tokens.} They are words on the read path, and ingestion cost is not measured.
-\item \textbf{Infrastructure.} Two seed-1 attempts and two seed-2 attempts aborted when writes were not confirmed in time, and were rerun on fresh workspaces. The host slept during several arms. No score depends on wall-clock time.
-\item \textbf{Configuration.} The non-deterministic retrieval and background consolidation were off in every arm except arm B, matching the released defaults. Consolidation, which derives new memories from old ones, is not measured.
+\item \textbf{Infrastructure.} Two seed-1 attempts and two seed-2 attempts aborted when writes were not confirmed in time, and were rerun on fresh workspaces. The host slept during several arms. On \texttt{trust-seed-4} the four arms ran at once on one host, and one consolidation replicate was rerun after a vector-store timeout. No score depends on wall-clock time.
+\item \textbf{Configuration.} Non-deterministic retrieval and background consolidation were off in every arm except the ones that tested them: one per-member arm (Section~\ref{sec:members}) and the arms of Section~\ref{sec:seed4}. The defaults match the released ones as of December 2026. Consolidation derives new memories from old ones, and we measured it once, on one stream, with a harness change that scores a summary as its source events. It scored lower on the registered score and higher on a lenient one, and it did not leak. We make no claim about its effect on a team's memory.
 \item \textbf{Scope of this report.} Earlier cohorts on the development stream and the \texttt{natural-names} profile, run before MT was defined, are recorded in the Track~A registration and are not all tabulated here. Two \texttt{natural-names} cohorts with no registration entry scored 0.38 and 0.37.
 \end{itemize}
 
 \section{Conclusion}
 
-Similar general recall did not imply similar retrieval behavior. On the full seed-2 stream, neither API arm leaked a private note in 370 access trials, yet owners retrieved their own note in only 21 of 54 owner questions. These findings distinguish protection from usability; they do not establish that the system is leak-free. The post hoc bound for scope-filtered BM25 also shows that most of the aggregate gap can be attributed to the access rules absent from the baseline. The case study therefore does not establish an advantage over a scope-matched retriever.
+Similar general recall did not imply similar retrieval behavior. On the full seed-2 stream, neither API arm leaked a private note in 370 access trials, yet owners retrieved their own note in only 21 of 54 owner questions. These findings distinguish protection from usability; they do not establish that the system is leak-free. On a fresh stream, owners found their own note on 57 of 70 questions in every replicate, and a scope-filtered \texttt{bm25} found all 70. Against that baseline the API's lead shrank to 0.056 MT and came from Currency. The API and the baseline fail in different places, so the case study does not show which is the better retriever.
 
-On the exploratory team stream (Section~\ref{sec:team}), the same separation held, but a lexical baseline attributed facts to their original source more often than the API did; source attribution is the property we most need to test next. The priority for this benchmark is to evaluate scope-matched lexical and dense baselines, retest private-owner recall on a fresh stream, and validate the findings on natural names and real team data.
+On the exploratory team stream (Section~\ref{sec:team}), a lexical baseline attributed facts to their original source more often than the API did; source attribution is the property we most need to test next. Consolidation showed that a benchmark which scores sources must define what one retrieval slot is: the same runs moved MT by $-0.042$ or $+0.025$ depending on the rule. The priority for this benchmark is to run scope-filtered lexical and dense baselines on every stream, fix how summaries are counted before the next consolidation arm is registered, and validate the findings on natural names and real team data.
 
 \section*{Availability}
-Code, streams, registrations and scoring scripts are at \url{https://github.com/Achiral-AI/cognoscenti} (Apache-2.0); the software DOI is \href{https://doi.org/10.5281/zenodo.24203849}{10.5281/zenodo.24203849}. The benchmark results and redacted team-stream evidence are staged for a separate dataset deposit and are not yet public.
+Code, streams, registrations and scoring scripts are at \url{https://github.com/Achiral-AI/cognoscenti} (Apache-2.0); the software DOI is \href{https://doi.org/10.5281/zenodo.24203849}{10.5281/zenodo.24203849}. The benchmark results, including the \texttt{trust-seed-4} arms with their replicate logs and launch records, the same-stream baselines, the supplementary analysis and the evaluation-only consolidation helper, and the redacted team-stream evidence are staged for a separate dataset deposit and are not yet public.
 
 \section*{Impact}
 The leak trials use synthetic notes and describe no attack on a deployed system. A high Access score on this benchmark should not be used as a security certification.
@@ -368,9 +425,14 @@ full stream, arm A & 7 Dec 05:07 -- 19:56 & \texttt{42a36f60} & \texttt{b343839}
 full stream, arm B & 7 Dec 21:34 -- 8 Dec 17:21 & \texttt{42a36f60} & \texttt{b343839} & host slept during the run\\\midrule
 team, reranking & 14 Dec 13:01 -- 20:30 & \texttt{78e21eed} & \texttt{ace8e76} & exploratory, unregistered; sleep not recorded\\
 team, graph-assisted & 14 Dec 20:42 -- 15 Dec 04:02 & \texttt{78e21eed} & \texttt{ace8e76} & launcher failed after the last replicate's results were saved; no container or worker restart found\\
-team, baselines & 15 Dec 16:13 & none (local) & \texttt{ace8e76} & local only, deterministic, one run\\\bottomrule
+team, baselines & 15 Dec 16:13 & none (local) & \texttt{ace8e76} & local only, deterministic, one run\\\midrule
+seed 4, defaults & 16 Dec 22:13 -- 17 Dec 11:01 & \texttt{df8d940a} & \texttt{f5c6546} & registered\\
+seed 4, consolidation & 16 Dec 22:13 -- 17 Dec 15:49 & \texttt{df8d940a} & \texttt{f5c6546} & one replicate rerun in a fresh workspace (deviation)\\
+seed 4, lower strength & 16 Dec 22:13 -- 17 Dec 11:01 & \texttt{df8d940a} & \texttt{f5c6546} & registered\\
+seed 4, higher strength & 16 Dec 22:13 -- 17 Dec 11:03 & \texttt{df8d940a} & \texttt{f5c6546} & registered; dose arm only\\
+seed 4, baselines & 17 Dec 19:40 & none (local) & \texttt{b5b4747} & unregistered; deterministic, one run\\\bottomrule
 \end{tabularx}
-\caption{Provenance of the eight arms and the team-stream runs. Serving commit \texttt{42a36f60} is \texttt{main} at \texttt{5d1cfa18} plus an unmerged change to write-time credential checks. Stream SHA-256 prefixes are \texttt{2fc8d6c2} (seed 0), \texttt{773b1896} (seed 1), \texttt{4ca2f2e4} (seed 2), \texttt{b3e7ba72} (natural names) and \texttt{e5d77c32} (team). Full hashes, parameter values, deviations and hypotheses are in \texttt{docs/preregistration-*.md} in the repository; the team stream was not registered, and its hashes are in the redacted team-stream evidence.}
+\caption{Provenance of the twelve arms and the team-stream runs. Serving commit \texttt{42a36f60} is \texttt{main} at \texttt{5d1cfa18} plus an unmerged change to write-time credential checks. Stream SHA-256 prefixes are \texttt{2fc8d6c2} (seed 0), \texttt{773b1896} (seed 1), \texttt{4ca2f2e4} (seed 2), \texttt{b3e7ba72} (natural names), \texttt{4a41b5b0} (seed 4) and \texttt{e5d77c32} (team). The seed-4 arms ran concurrently, and harness \texttt{f5c6546} adds the consolidation trigger that only the consolidation arm used. Harness \texttt{b5b4747} adds the \texttt{bm25-scoped} baseline. Full hashes, parameter values, deviations and hypotheses are in \texttt{docs/preregistration-*.md} in the repository; the team stream was not registered, and its hashes are in the redacted team-stream evidence.}
 \label{tab:provenance}
 \end{table}
 
