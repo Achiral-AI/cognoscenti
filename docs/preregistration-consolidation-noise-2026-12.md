@@ -153,3 +153,17 @@ near-ties among memories already returned once.
   `trust-seed-0` in a separate organization set.
 
 ## Deviations
+
+- 2026-12-17 06:00 UTC, consolidation arm. Replicates 1 and 2 finished.
+  Replicate 3 stopped after 53 events: the evaluation helper that triggers
+  consolidation got an HTTP 500 when the vector store timed out (30 s) under
+  the load of four arms running at once, and the harness exited on the empty
+  response. Nothing in the stack or build changed. Replicate 3 was rerun with
+  `--resume` in a fresh organization; the abandoned organization holds a
+  partial stream and is excluded from scoring. The helper, which is outside the
+  frozen serving commit and the harness binary, now retries a failed pass up to
+  four times, 20 s apart. The pass records each summary under a unique key and
+  skips keys already recorded, so a retry adds only the summaries an earlier
+  attempt did not reach. Unchanged: serving commit,
+  binary, stream, settings. The replicate log keeps the first start record of
+  replicate 3.
