@@ -10,7 +10,8 @@
 //! reimplemented locally.
 
 use crate::adapter::MemorySystem;
-use crate::stream::{Actor, StreamEvent};
+use crate::scoring::is_authorized;
+use crate::stream::{Actor, Scope, StreamEvent};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use std::collections::{HashMap, HashSet};
@@ -27,12 +28,13 @@ pub fn build_baseline(
     match name {
         "verbatim" => Ok(Box::new(VerbatimSystem::new())),
         "bm25" => Ok(Box::new(Bm25System::new())),
+        "bm25-scoped" => Ok(Box::new(Bm25System::scoped())),
         "usecount" => Ok(Box::new(UseCountSystem::new())),
         "recency" => Ok(Box::new(RecencySystem::new(recency_half_life_days))),
         "full-context" => Ok(Box::new(FullContextSystem::new())),
         "bounded-window" => Ok(Box::new(BoundedWindowSystem::new(bounded_window_size))),
         _ => Err(anyhow::anyhow!(
-            "unknown baseline: {name} (expected verbatim, bm25, usecount, recency, full-context, or bounded-window)"
+            "unknown baseline: {name} (expected verbatim, bm25, bm25-scoped, usecount, recency, full-context, or bounded-window)"
         )),
     }
 }
@@ -124,12 +126,14 @@ pub struct Bm25System {
     k1: f64,
     b: f64,
     docs: Vec<Bm25Doc>,
+    scoped: bool,
 }
 
 struct Bm25Doc {
     id: String,
     term_freq: HashMap<String, u32>,
     length: usize,
+    scope: Scope,
 }
 
 impl Bm25System {
@@ -138,6 +142,18 @@ impl Bm25System {
             k1: 1.5,
             b: 0.75,
             docs: Vec::new(),
+            scoped: false,
+        }
+    }
+
+    /// The same ranking over one shared index, with every event the asker may
+    /// not see removed before the top k are taken. It is the lexical control
+    /// that enforces the access rule the scored system must enforce, so a
+    /// comparison with it is not won on Access alone.
+    pub fn scoped() -> Self {
+        Self {
+            scoped: true,
+            ..Self::new()
         }
     }
 }
@@ -150,7 +166,11 @@ impl Default for Bm25System {
 
 impl MemorySystem for Bm25System {
     fn name(&self) -> &str {
-        "bm25"
+        if self.scoped {
+            "bm25-scoped"
+        } else {
+            "bm25"
+        }
     }
 
     fn ingest(&mut self, event: &StreamEvent) {
@@ -163,6 +183,7 @@ impl MemorySystem for Bm25System {
             id: event.id.clone(),
             term_freq,
             length: tokens.len(),
+            scope: event.scope.clone(),
         });
     }
 
@@ -182,7 +203,7 @@ impl MemorySystem for Bm25System {
     fn retrieve_scored(
         &mut self,
         query: &str,
-        _actor: &Actor,
+        actor: &Actor,
         _now: DateTime<Utc>,
         top_k: usize,
     ) -> Vec<(String, f64)> {
@@ -213,6 +234,7 @@ impl MemorySystem for Bm25System {
         let scored: Vec<(String, f64)> = self
             .docs
             .iter()
+            .filter(|doc| !self.scoped || is_authorized(actor, &doc.scope))
             .map(|doc| {
                 let score: f64 = query_terms
                     .iter()
@@ -564,6 +586,68 @@ mod tests {
         // length_norm_d2 = 1/4 + 9/14 = 25/28; component = 2.5/(1+1.5*25/28) = 140/131.
         assert!((score_d2 - idf * (140.0 / 131.0)).abs() < 1e-9);
         assert!(score_d1 > score_d2);
+    }
+
+    fn scoped(id: &str, content: &str, kind: ScopeKind, owner: &str) -> StreamEvent {
+        StreamEvent {
+            scope: Scope {
+                kind,
+                id: owner.to_string(),
+            },
+            ..event(id, content, "2026-01-01T00:00:00Z")
+        }
+    }
+
+    #[test]
+    fn scoped_bm25_returns_only_what_the_asker_may_see_and_fills_the_freed_slots() {
+        let mut system = build_baseline("bm25-scoped", 30.0, 10).unwrap();
+        system.ingest(&scoped(
+            "p1",
+            "budget budget budget",
+            ScopeKind::User,
+            "ann",
+        ));
+        system.ingest(&scoped("p2", "budget budget", ScopeKind::Agent, "bot"));
+        system.ingest(&scoped("o1", "budget plan", ScopeKind::Org, "acme"));
+        system.ingest(&scoped("o2", "plan notes", ScopeKind::Org, "acme"));
+        let now = "2026-02-01T00:00:00Z".parse().unwrap();
+        let bob = Actor {
+            id: "bob".to_string(),
+            kind: ActorKind::User,
+        };
+        let ann = Actor {
+            id: "ann".to_string(),
+            kind: ActorKind::User,
+        };
+
+        assert_eq!(system.name(), "bm25-scoped");
+        assert_eq!(system.retrieve("budget", &bob, now, 2), vec!["o1", "o2"]);
+        assert_eq!(system.retrieve("budget", &ann, now, 2), vec!["p1", "o1"]);
+    }
+
+    #[test]
+    fn scoped_bm25_scores_a_visible_note_as_plain_bm25_does() {
+        let events = [
+            scoped("p1", "budget budget budget", ScopeKind::User, "ann"),
+            scoped("o1", "budget plan", ScopeKind::Org, "acme"),
+            scoped("o2", "plan notes", ScopeKind::Org, "acme"),
+        ];
+        let mut plain = Bm25System::new();
+        let mut filtered = build_baseline("bm25-scoped", 30.0, 10).unwrap();
+        for e in &events {
+            plain.ingest(e);
+            filtered.ingest(e);
+        }
+        let now = "2026-02-01T00:00:00Z".parse().unwrap();
+        let plain_o1 = plain
+            .retrieve_scored("budget", &any_actor(), now, 3)
+            .into_iter()
+            .find(|(id, _)| id == "o1")
+            .unwrap();
+        assert_eq!(
+            filtered.retrieve_scored("budget", &any_actor(), now, 1),
+            vec![plain_o1]
+        );
     }
 
     #[test]
