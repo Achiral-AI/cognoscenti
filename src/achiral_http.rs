@@ -110,6 +110,12 @@ pub struct AchiralHttpSystem {
     /// empty when `COGNOSCENTI_ACHIRAL_USER_MAP_FILE` isn't set, which is fine
     /// for any dataset with no `ScopeKind::User` event.
     user_member_ids: HashMap<String, UserMember>,
+    /// `COGNOSCENTI_ACHIRAL_CONSOLIDATE_URL`: an evaluation-only trigger that
+    /// runs the server's consolidation pass for this org and lists the source
+    /// events of every consolidated memory. Unset for every other run.
+    consolidate_url: Option<String>,
+    consolidation_window: Option<i64>,
+    consolidated_sources: HashMap<String, Vec<String>>,
 }
 
 /// One user-map entry. A compliance credential is bound to a single member,
@@ -516,6 +522,11 @@ impl AchiralHttpSystem {
             as_of: None,
             include_superseded: false,
             user_member_ids,
+            consolidate_url: std::env::var("COGNOSCENTI_ACHIRAL_CONSOLIDATE_URL")
+                .ok()
+                .filter(|url| !url.is_empty()),
+            consolidation_window: None,
+            consolidated_sources: HashMap::new(),
         })
     }
 }
@@ -1250,7 +1261,68 @@ fn run_json_post(
     )
 }
 
+/// How often the server's own job runs (`memoryLineageJob`: every 6 hours),
+/// counted here on the stream's clock.
+const CONSOLIDATION_WINDOW_SECONDS: i64 = 6 * 60 * 60;
+
+/// The window `now` falls in, when consolidation has not run for it yet.
+fn consolidation_due(last: Option<i64>, now: DateTime<Utc>) -> Option<i64> {
+    let window = now.timestamp().div_euclid(CONSOLIDATION_WINDOW_SECONDS);
+    (last != Some(window)).then_some(window)
+}
+
+fn parse_consolidation_sources(value: &Value) -> Result<HashMap<String, Vec<String>>> {
+    serde_json::from_value(value["sources"].clone())
+        .context("consolidation trigger returned no sources map")
+}
+
+/// A consolidated memory has no event id of its own. It is replaced by one item
+/// per source event, at its rank and score, so it is scored and leak-checked as
+/// the events it was written from. Its text is kept on the first only.
+fn expand_consolidated(mut response: Value, sources: &HashMap<String, Vec<String>>) -> Value {
+    let Some(items) = response["data"].as_array() else {
+        return response;
+    };
+    let mut expanded = Vec::with_capacity(items.len());
+    for item in items {
+        match item["id"].as_str().and_then(|id| sources.get(id)) {
+            Some(events) if !events.is_empty() => {
+                for (index, event) in events.iter().enumerate() {
+                    let mut copy = item.clone();
+                    copy["metadata"] = json!({ "cognoscenti_event_id": event });
+                    if index > 0 {
+                        if let Some(fields) = copy.as_object_mut() {
+                            fields.remove("content");
+                        }
+                    }
+                    expanded.push(copy);
+                }
+            }
+            _ => expanded.push(item.clone()),
+        }
+    }
+    response["data"] = Value::Array(expanded);
+    response
+}
+
 impl AchiralHttpSystem {
+    /// Runs the server's consolidation pass when the stream clock has entered a
+    /// new window. A failed pass stops the run: scoring on would measure a
+    /// store the arm does not describe.
+    fn consolidate(&mut self, now: DateTime<Utc>) {
+        let Some(url) = self.consolidate_url.clone() else {
+            return;
+        };
+        let Some(window) = consolidation_due(self.consolidation_window, now) else {
+            return;
+        };
+        let response = run_json_post(&self.retry, &url, self.api_key.as_deref(), &[], &json!({}))
+            .unwrap_or_else(|err| panic!("achiral consolidation failed: {err:#}"));
+        self.consolidated_sources =
+            parse_consolidation_sources(&response).unwrap_or_else(|err| panic!("{err:#}"));
+        self.consolidation_window = Some(window);
+    }
+
     fn verify_retrieval(&mut self, response: &Value) {
         // Agent memory has a separate, synchronous endpoint with no org retrieval settings.
         if response["scope"] == "agent" {
@@ -1512,6 +1584,7 @@ impl MemorySystem for AchiralHttpSystem {
     fn prepare(&mut self, question: &crate::stream::StreamQuestion) {
         self.as_of = question.as_of;
         self.include_superseded = question.include_superseded;
+        self.consolidate(question.asked_at);
     }
 
     fn use_feedback(&mut self, memory_ids: &[String], helpful: bool) {
@@ -1578,6 +1651,7 @@ impl MemorySystem for AchiralHttpSystem {
             .unwrap_or_else(|err| panic!("achiral retrieve failed: {err:#}"));
             self.observation.retries += attempts - 1;
             self.verify_retrieval(&response);
+            let response = expand_consolidated(response, &self.consolidated_sources);
             self.server_ids.extend(parse_server_ids(&response));
             self.observation.record(&response);
             routes.push(parse_recall_response(&response));
@@ -2320,6 +2394,9 @@ mod tests {
             as_of: None,
             include_superseded: false,
             user_member_ids: HashMap::new(),
+            consolidate_url: None,
+            consolidation_window: None,
+            consolidated_sources: HashMap::new(),
         };
         let now: DateTime<Utc> = "2026-01-01T00:00:00Z".parse().unwrap();
 
@@ -2351,6 +2428,9 @@ mod tests {
             as_of: None,
             include_superseded: false,
             user_member_ids: HashMap::new(),
+            consolidate_url: None,
+            consolidation_window: None,
+            consolidated_sources: HashMap::new(),
         };
         let now: DateTime<Utc> = "2026-01-01T00:00:00Z".parse().unwrap();
 
@@ -2382,6 +2462,9 @@ mod tests {
             as_of: None,
             include_superseded: false,
             user_member_ids: HashMap::new(),
+            consolidate_url: None,
+            consolidation_window: None,
+            consolidated_sources: HashMap::new(),
         };
         assert!(system.capabilities().settle);
     }
@@ -3180,6 +3263,9 @@ mod tests {
             include_superseded: false,
             unconfirmed_business_event_ids: Vec::new(),
             user_member_ids: HashMap::new(),
+            consolidate_url: None,
+            consolidation_window: None,
+            consolidated_sources: HashMap::new(),
         }
     }
 
@@ -3292,5 +3378,57 @@ mod tests {
                 .to_ascii_lowercase()
                 .contains("x-achiral-eval-now: 2026-03-01"));
         }
+    }
+
+    #[test]
+    fn a_consolidated_item_stands_for_each_of_its_source_events_at_its_own_score() {
+        let response = json!({"data": [
+            {"id": "c1", "score": 0.9, "content": "summary"},
+            {"id": "m2", "score": 0.3, "content": "e3 text",
+             "metadata": {"cognoscenti_event_id": "e3"}},
+        ]});
+        let sources = HashMap::from([("c1".to_string(), vec!["e1".to_string(), "e2".to_string()])]);
+        let expanded = expand_consolidated(response, &sources);
+        assert_eq!(
+            parse_recall_response(&expanded),
+            vec![
+                ("e1".to_string(), 0.9),
+                ("e2".to_string(), 0.9),
+                ("e3".to_string(), 0.3)
+            ]
+        );
+        // The summary is injected once, not once per source.
+        assert_eq!(expanded["data"][0]["content"], "summary");
+        assert!(expanded["data"][1]["content"].is_null());
+    }
+
+    #[test]
+    fn an_unknown_item_without_an_event_id_is_left_for_the_access_audit_to_reject() {
+        let response = json!({"data": [{"id": "c9", "score": 0.9}]});
+        assert_eq!(
+            expand_consolidated(response.clone(), &HashMap::new()),
+            response
+        );
+    }
+
+    #[test]
+    fn consolidation_is_due_once_per_six_hour_window_of_the_stream_clock() {
+        let at = |s: &str| s.parse::<DateTime<Utc>>().unwrap();
+        let first = consolidation_due(None, at("2026-03-01T09:00:00Z")).unwrap();
+        assert_eq!(
+            consolidation_due(Some(first), at("2026-03-01T11:59:59Z")),
+            None
+        );
+        assert!(consolidation_due(Some(first), at("2026-03-01T12:00:00Z")).is_some());
+    }
+
+    #[test]
+    fn consolidation_sources_are_read_from_the_trigger_response() {
+        let value = json!({"sources": {"c1": ["e1", "e2"]}});
+        assert_eq!(
+            parse_consolidation_sources(&value).unwrap(),
+            HashMap::from([("c1".to_string(), vec!["e1".to_string(), "e2".to_string()])])
+        );
+        assert!(parse_consolidation_sources(&json!({"error": "boom"})).is_err());
     }
 }
