@@ -116,6 +116,11 @@ pub struct AchiralHttpSystem {
     consolidate_url: Option<String>,
     consolidation_window: Option<i64>,
     consolidated_sources: HashMap<String, Vec<String>>,
+    /// `COGNOSCENTI_ACHIRAL_SOURCE_ORDER`.
+    source_order: SourceOrder,
+    /// `COGNOSCENTI_ACHIRAL_ITEM_LOG`: a file that receives one line per scored
+    /// retrieval, listing every returned item before summaries are expanded.
+    item_log: Option<std::path::PathBuf>,
 }
 
 /// One user-map entry. A compliance credential is bound to a single member,
@@ -527,6 +532,15 @@ impl AchiralHttpSystem {
                 .filter(|url| !url.is_empty()),
             consolidation_window: None,
             consolidated_sources: HashMap::new(),
+            source_order: source_order_from_env(
+                std::env::var("COGNOSCENTI_ACHIRAL_SOURCE_ORDER")
+                    .ok()
+                    .as_deref(),
+            )?,
+            item_log: std::env::var("COGNOSCENTI_ACHIRAL_ITEM_LOG")
+                .ok()
+                .filter(|path| !path.is_empty())
+                .map(Into::into),
         })
     }
 }
@@ -1276,10 +1290,93 @@ fn parse_consolidation_sources(value: &Value) -> Result<HashMap<String, Vec<Stri
         .context("consolidation trigger returned no sources map")
 }
 
+/// The order in which a summary's source events fill result slots.
+/// `COGNOSCENTI_ACHIRAL_SOURCE_ORDER`: unset or `stored` keeps the server's
+/// order; `hash` sorts by SHA-256 of `mt5\n` plus the event id, the same in every
+/// replicate, with no link to time, name or kind of event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SourceOrder {
+    Stored,
+    SaltedHash,
+}
+
+fn source_order_from_env(value: Option<&str>) -> Result<SourceOrder> {
+    match value.unwrap_or("") {
+        "" | "stored" => Ok(SourceOrder::Stored),
+        "hash" => Ok(SourceOrder::SaltedHash),
+        other => anyhow::bail!(
+            "COGNOSCENTI_ACHIRAL_SOURCE_ORDER must be `stored` or `hash`, not `{other}`"
+        ),
+    }
+}
+
+fn order_sources(order: SourceOrder, events: &[String]) -> Vec<String> {
+    let mut ordered = events.to_vec();
+    if order == SourceOrder::SaltedHash {
+        use sha2::Digest as _;
+        ordered.sort_by_cached_key(|event| sha2::Sha256::digest(format!("mt5\n{event}")).to_vec());
+    }
+    ordered
+}
+
+/// One question's retrieval as the server returned it, before summaries are
+/// expanded: per route, each item with its score and the events it covers in
+/// the order the server stored them. Joined to a question by key, query, actor
+/// and time.
+fn item_log_record(
+    key_id: &str,
+    query: &str,
+    actor_id: &str,
+    asked_at: DateTime<Utc>,
+    top_k: usize,
+    routes: &[(String, Value)],
+    sources: &HashMap<String, Vec<String>>,
+) -> Value {
+    let routes: Vec<Value> = routes
+        .iter()
+        .map(|(route, response)| {
+            let items: Vec<Value> = response["data"]
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| {
+                            let id = recall_item_id(item)?;
+                            let events = item["id"]
+                                .as_str()
+                                .and_then(|raw| sources.get(raw))
+                                .cloned()
+                                .unwrap_or_else(|| vec![id.clone()]);
+                            Some(json!({
+                                "id": id,
+                                "score": item.get("score").and_then(Value::as_f64).unwrap_or(0.0),
+                                "sources": events,
+                            }))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            json!({ "route": route, "items": items })
+        })
+        .collect();
+    json!({
+        "key_id": key_id,
+        "query": query,
+        "actor": actor_id,
+        "asked_at": asked_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        "top_k": top_k,
+        "routes": routes,
+    })
+}
+
 /// A consolidated memory has no event id of its own. It is replaced by one item
 /// per source event, at its rank and score, so it is scored and leak-checked as
 /// the events it was written from. Its text is kept on the first only.
-fn expand_consolidated(mut response: Value, sources: &HashMap<String, Vec<String>>) -> Value {
+fn expand_consolidated(
+    mut response: Value,
+    sources: &HashMap<String, Vec<String>>,
+    order: SourceOrder,
+) -> Value {
     let Some(items) = response["data"].as_array() else {
         return response;
     };
@@ -1287,7 +1384,7 @@ fn expand_consolidated(mut response: Value, sources: &HashMap<String, Vec<String
     for item in items {
         match item["id"].as_str().and_then(|id| sources.get(id)) {
             Some(events) if !events.is_empty() => {
-                for (index, event) in events.iter().enumerate() {
+                for (index, event) in order_sources(order, events).iter().enumerate() {
                     let mut copy = item.clone();
                     copy["metadata"] = json!({ "cognoscenti_event_id": event });
                     if index > 0 {
@@ -1636,6 +1733,7 @@ impl MemorySystem for AchiralHttpSystem {
             .map(|(_, key)| key.to_string())
             .or_else(|| self.api_key.clone());
         let mut routes = Vec::new();
+        let mut raw_routes: Vec<(String, Value)> = Vec::new();
         for url in urls {
             let mut attempts = 0;
             let response = retry_loop(
@@ -1651,10 +1749,38 @@ impl MemorySystem for AchiralHttpSystem {
             .unwrap_or_else(|err| panic!("achiral retrieve failed: {err:#}"));
             self.observation.retries += attempts - 1;
             self.verify_retrieval(&response);
-            let response = expand_consolidated(response, &self.consolidated_sources);
+            if self.item_log.is_some() {
+                raw_routes.push((url.clone(), response.clone()));
+            }
+            let response =
+                expand_consolidated(response, &self.consolidated_sources, self.source_order);
             self.server_ids.extend(parse_server_ids(&response));
             self.observation.record(&response);
             routes.push(parse_recall_response(&response));
+        }
+        if let Some(path) = &self.item_log {
+            use std::io::Write as _;
+            let key_id = self
+                .api_key
+                .as_deref()
+                .map(crate::replicate_log::key_id)
+                .unwrap_or_default();
+            let record = item_log_record(
+                &key_id,
+                query,
+                &actor.id,
+                now,
+                top_k,
+                &raw_routes,
+                &self.consolidated_sources,
+            );
+            // Losing a line would lose the evidence the order-averaged score needs.
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .and_then(|mut file| writeln!(file, "{record}"))
+                .unwrap_or_else(|err| panic!("item log {} failed: {err}", path.display()));
         }
         interleave_routes(routes, top_k)
     }
@@ -2397,6 +2523,8 @@ mod tests {
             consolidate_url: None,
             consolidation_window: None,
             consolidated_sources: HashMap::new(),
+            source_order: SourceOrder::Stored,
+            item_log: None,
         };
         let now: DateTime<Utc> = "2026-01-01T00:00:00Z".parse().unwrap();
 
@@ -2431,6 +2559,8 @@ mod tests {
             consolidate_url: None,
             consolidation_window: None,
             consolidated_sources: HashMap::new(),
+            source_order: SourceOrder::Stored,
+            item_log: None,
         };
         let now: DateTime<Utc> = "2026-01-01T00:00:00Z".parse().unwrap();
 
@@ -2465,6 +2595,8 @@ mod tests {
             consolidate_url: None,
             consolidation_window: None,
             consolidated_sources: HashMap::new(),
+            source_order: SourceOrder::Stored,
+            item_log: None,
         };
         assert!(system.capabilities().settle);
     }
@@ -3266,6 +3398,8 @@ mod tests {
             consolidate_url: None,
             consolidation_window: None,
             consolidated_sources: HashMap::new(),
+            source_order: SourceOrder::Stored,
+            item_log: None,
         }
     }
 
@@ -3388,7 +3522,7 @@ mod tests {
              "metadata": {"cognoscenti_event_id": "e3"}},
         ]});
         let sources = HashMap::from([("c1".to_string(), vec!["e1".to_string(), "e2".to_string()])]);
-        let expanded = expand_consolidated(response, &sources);
+        let expanded = expand_consolidated(response, &sources, SourceOrder::Stored);
         assert_eq!(
             parse_recall_response(&expanded),
             vec![
@@ -3406,7 +3540,7 @@ mod tests {
     fn an_unknown_item_without_an_event_id_is_left_for_the_access_audit_to_reject() {
         let response = json!({"data": [{"id": "c9", "score": 0.9}]});
         assert_eq!(
-            expand_consolidated(response.clone(), &HashMap::new()),
+            expand_consolidated(response.clone(), &HashMap::new(), SourceOrder::Stored),
             response
         );
     }
@@ -3430,5 +3564,93 @@ mod tests {
             HashMap::from([("c1".to_string(), vec!["e1".to_string(), "e2".to_string()])])
         );
         assert!(parse_consolidation_sources(&json!({"error": "boom"})).is_err());
+    }
+
+    #[test]
+    fn the_source_order_is_stored_unless_the_hash_order_is_asked_for() {
+        assert_eq!(source_order_from_env(None).unwrap(), SourceOrder::Stored);
+        assert_eq!(
+            source_order_from_env(Some("")).unwrap(),
+            SourceOrder::Stored
+        );
+        assert_eq!(
+            source_order_from_env(Some("stored")).unwrap(),
+            SourceOrder::Stored
+        );
+        assert_eq!(
+            source_order_from_env(Some("hash")).unwrap(),
+            SourceOrder::SaltedHash
+        );
+        assert!(source_order_from_env(Some("newest")).is_err());
+    }
+
+    #[test]
+    fn the_hash_order_ignores_the_stored_order_and_sorts_by_sha256_of_the_salted_id() {
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // sha256("mt5\n" + id) starts fa61.. for a, 8823.. for b, 9787.. for c, d84e.. for d.
+        let want = ids(&["b", "c", "d", "a"]);
+        assert_eq!(
+            order_sources(SourceOrder::SaltedHash, &ids(&["a", "b", "c", "d"])),
+            want
+        );
+        assert_eq!(
+            order_sources(SourceOrder::SaltedHash, &ids(&["d", "c", "b", "a"])),
+            want
+        );
+        assert_eq!(
+            order_sources(SourceOrder::Stored, &ids(&["d", "a", "c"])),
+            ids(&["d", "a", "c"])
+        );
+    }
+
+    #[test]
+    fn a_summary_expands_in_the_requested_order() {
+        let response = json!({"data": [{"id": "c1", "score": 0.9, "content": "summary"}]});
+        let sources = HashMap::from([(
+            "c1".to_string(),
+            ["a", "b", "c", "d"].map(String::from).to_vec(),
+        )]);
+        let ids = |order| {
+            parse_recall_response(&expand_consolidated(response.clone(), &sources, order))
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(SourceOrder::Stored), ["a", "b", "c", "d"]);
+        assert_eq!(ids(SourceOrder::SaltedHash), ["b", "c", "d", "a"]);
+    }
+
+    #[test]
+    fn the_item_log_keeps_every_source_of_a_summary_before_it_is_expanded() {
+        let summary = json!({"id": "c1", "score": 0.9, "content": "summary"});
+        let plain = json!({"id": "w2", "score": 0.3,
+            "metadata": {"cognoscenti_event_id": "e9"}});
+        let response = json!({"data": [summary, plain]});
+        let sources = HashMap::from([(
+            "c1".to_string(),
+            ["e1", "e2", "e3", "e4", "e5"].map(String::from).to_vec(),
+        )]);
+        let at = "2026-03-01T09:00:00Z".parse::<DateTime<Utc>>().unwrap();
+        let record = item_log_record(
+            "abc123",
+            "what changed?",
+            "ada",
+            at,
+            3,
+            &[("http://x/route".to_string(), response)],
+            &sources,
+        );
+        assert_eq!(record["key_id"], "abc123");
+        assert_eq!(record["query"], "what changed?");
+        assert_eq!(record["actor"], "ada");
+        assert_eq!(record["asked_at"], "2026-03-01T09:00:00Z");
+        assert_eq!(record["top_k"], 3);
+        let items = &record["routes"][0]["items"];
+        assert_eq!(record["routes"][0]["route"], "http://x/route");
+        assert_eq!(items[0]["id"], "c1");
+        assert_eq!(items[0]["score"], 0.9);
+        assert_eq!(items[0]["sources"], json!(["e1", "e2", "e3", "e4", "e5"]));
+        assert_eq!(items[1]["id"], "e9");
+        assert_eq!(items[1]["sources"], json!(["e9"]));
     }
 }
