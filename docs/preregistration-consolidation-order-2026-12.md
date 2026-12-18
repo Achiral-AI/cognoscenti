@@ -92,3 +92,12 @@ changes. It does not show that consolidation helps or hurts a team's memory.
 ## Deviations
 
 Dated entries only.
+
+- 2026-12-18, before any arm finished: `order_average.py` scored a question with
+  no gold event as 0.0, where the harness scores it 1.0. About 150 of the 860
+  questions have no gold. A defaults check caught it: with no summaries, S1 must
+  equal the hash-order score, and replicate 0 gave 0.7523 against 0.9267. Fixed
+  to 1.0, with two tests; after the fix the two agree on every defaults row. Only
+  the analysis code changed. The arms, the harness binary and the logs are as
+  launched, so nothing needs a rerun. The sentence under Limits that S1 is a
+  Monte Carlo estimate stands as written.

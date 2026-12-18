@@ -63,7 +63,7 @@ def expected_recall(routes, gold, top_k, rng=None, exact_limit=20000, draws=2000
     otherwise the mean of `draws` seeded random orders."""
     gold = set(gold)
     if not gold:
-        return 0.0
+        return 1.0  # the harness's recall_at_k convention for a question with no gold
     summaries = _summaries(routes, top_k)
     if not summaries:
         return _recall(routes, {}, gold, top_k)

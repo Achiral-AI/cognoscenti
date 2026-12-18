@@ -47,8 +47,8 @@ class ExpectedRecall(unittest.TestCase):
         self.assertEqual(a, b)
         self.assertAlmostEqual(a, 3 / 8, delta=0.03)
 
-    def test_empty_gold_is_zero_not_a_division_error(self):
-        self.assertEqual(expected_recall([[S("a")]], set(), 3), 0.0)
+    def test_empty_gold_scores_one_as_the_harness_does(self):
+        self.assertEqual(expected_recall([[S("a")]], set(), 3), 1.0)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,12 @@ class ReplaceRecall(unittest.TestCase):
         self.assertEqual(rows[1], 1.0)  # two sources both fit
         self.assertEqual(results["systems"][0]["audits"][0]["results"][0]["recall_at_k"], 0.0)  # input untouched
 
+    def test_a_question_with_no_gold_keeps_the_harness_score_of_one(self):
+        question = {"q1": {**QUESTION["q1"], "gold": []}}
+        results = {"systems": [{"audits": [{"results": [{"question_id": "q1", "recall_at_k": 1.0}]}]}]}
+        out = replace_recall(results, question, [record("k0", ["g", "a"])], ["k0"])
+        self.assertEqual(out["systems"][0]["audits"][0]["results"][0]["recall_at_k"], 1.0)
+
     def test_a_missing_log_line_is_an_error_not_a_zero(self):
         results = {"systems": [{"audits": [{"results": [{"question_id": "q1", "recall_at_k": 1.0}]}]}]}
         with self.assertRaises(KeyError):
