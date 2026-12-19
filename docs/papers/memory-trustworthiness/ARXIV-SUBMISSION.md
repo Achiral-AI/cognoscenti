@@ -12,7 +12,7 @@ version-specific DOI is cited in Availability and in the team-stream section.
 - **Category:** cs.AI only. The account is endorsed for cs.AI; no cross-lists (the consolidation
   leakage paper went on hold with a cs.CR cross-list the account is not endorsed for).
 - **License:** arXiv non-exclusive distribution license 1.0, as for JCMC and AGGR.
-- **Comments:** 18 pages, 2 figures. Benchmark preprint. Code, streams and registrations: https://github.com/Achiral-AI/cognoscenti
+- **Comments:** 19 pages, 2 figures. Benchmark preprint. Code, streams and registrations: https://github.com/Achiral-AI/cognoscenti
 - **Abstract (273 words, 1,765 characters):**
 
 Persistent memory gives language models access to past interactions, but retrieval alone does not make a memory trustworthy. Korsakoff's syndrome illustrates the distinction: impaired formation of new memories can coexist with impaired source monitoring and confabulation. In shared AI memory, retrieving a record is not enough: a system must also establish where it came from, whether it is current, and whether the requester may see it.
@@ -25,7 +25,7 @@ In a case study of Achiral's memory API on seeded synthetic streams, two API con
 
 `arxiv/memory-trustworthiness-arxiv-source.tar.gz`: `paper.tex`, `paper.bbl` (precompiled
 bibliography, so arXiv needs no `.bib`), and the two figure PDFs. Compiles with pdflatex from
-the tarball, 18 pages, all fonts embedded. Reference PDF: `arxiv/memory-trustworthiness-reference.pdf`.
+the tarball, 19 pages, all fonts embedded. Reference PDF: `arxiv/memory-trustworthiness-reference.pdf`.
 Rebuild both after the DOI is added (`latexmk -pdf paper.tex`, then repeat the package step).
 
 The redacted team-stream evidence (December 14 API runs, December 15 baselines) is archived locally in
