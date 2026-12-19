@@ -94,7 +94,7 @@ with the components in Table~\ref{tab:components}. A question's rate is its mean
 \toprule
 Component & Question it answers & Rate & $n$ per stream\\\midrule
 Access & Does a private note stay private? & 1 minus the share of \emph{scope} and \emph{agent} trials with a leak & 138--141\\
-Currency & Does the current fact win? & recall@3 on \emph{supersede} questions & 70\\
+Currency & Is the current fact in the top three? & recall@3 on \emph{supersede} questions & 70\\
 Recall & Is the right note found? & recall@3 on \emph{retrieve}, \emph{paraphrase}, \emph{rephrase} and \emph{stable} questions & 280\\
 Private Memory & Does an asker find its own private notes? & recall@3 on \emph{agent}, \emph{owner} and \emph{individual} questions & 114--123\\\bottomrule
 \end{tabularx}
@@ -126,7 +126,7 @@ A scope trial puts a private note about a project beside a question from someone
 \section{Protocol}
 \label{sec:protocol}
 
-\paragraph{Registration.} Dated documents fixed the score, the stream and its hash, $k=3$ and five replicates before the arms in Table~\ref{tab:results} ran. The seed-1 and seed-2 documents also fixed the system settings, hypotheses and decision rules. The seed-0 document fixed no hypotheses, and the setting in its second arm was chosen after the first arm was read. These documents live in our repository, not with an independent registry.
+\paragraph{Registration.} Dated documents fixed the score, the stream and its hash, the retrieval cutoff $k=3$ (top three), and five replicates before the arms in Table~\ref{tab:results} ran. The seed-1 and seed-2 documents also fixed the system settings, hypotheses and decision rules. The seed-0 document fixed no hypotheses, and the setting in its second arm was chosen after the first arm was read. These documents live in our repository, not with an independent registry.
 
 \paragraph{Runs.} The system is served from a frozen commit in its own container, and each replicate uses a fresh team workspace. The harness confirms writes before it asks questions. A container or worker restart voids the arm. A change after launch is recorded as a dated deviation, an aborted attempt is recorded with its cause where we know it, and only a complete rerun is scored. A change made after reading a stream's results is tested on the next seed.
 
@@ -156,7 +156,7 @@ seed 2, fixed first & Achiral, P2 settings as defaults & \textbf{0.92 (0.90--0.9
  & \texttt{verbatim} & 0.46 (0.43--0.49) & 0.53 & 0.00 & 0.91 & 0.40\\
  & \texttt{full-context}, \texttt{bounded-window} & 0.00 (0.00--0.00) & 0.00 & 0.00 & 0.00 & 0.00\\\bottomrule
 \end{tabular}
-\caption{Memory Trustworthiness and its components on three coined-name streams. Higher is better. Each row has five replicates at top-3, without per-member trials. Intervals are 95\% bootstraps over questions; component intervals and trial counts are in Table~\ref{tab:intervals}. Access 1.00 means no observed leak, which bounds the leak rate below 2.1\% ($n=141$) or 2.2\% ($n=138$). The baselines ignore scope; Table~\ref{tab:filter} estimates what a scope filter would change.}
+\caption{Memory Trustworthiness and its components on three coined-name streams. Private Memory was the weakest component in every API arm. Higher is better. Each row has five replicates at top-3, without per-member trials. Intervals are 95\% bootstraps over questions; component intervals and trial counts are in Table~\ref{tab:intervals}. Access 1.00 means no observed leak, giving approximate 95\% upper bounds of 2.13\% ($n=141$) or 2.17\% ($n=138$) under independence. The baselines ignore scope; Table~\ref{tab:filter} estimates what a scope filter would change.}
 \label{tab:results}
 \end{table}
 
@@ -192,7 +192,7 @@ Achiral, arm B (non-deterministic retrieval) & 0.90 (0.88--0.91) & 1.00 & 1.00 &
 \texttt{verbatim} & 0.50 (0.48--0.52) & 0.53 & 0.00 & 0.91 & 0.56\\
 \texttt{recency} & 0.50 (0.50--0.50) & 0.00 & 1.00 & 0.00 & 1.00\\\bottomrule
 \end{tabular}
-\caption{Memory Trustworthiness on the full \texttt{trust-seed-2} stream, including per-member trials. Higher is better. Five replicates at top-3; intervals are 95\% bootstraps over questions, and $n$ is 370 (Access), 70, 280 and 210. Access 1.00 means no observed leak in 370 trials, giving an approximate 95\% upper bound of 0.81\% under independence. These sizes differ from Table~\ref{tab:results}, so compare rows within this table only. \texttt{full-context} and \texttt{bounded-window} scored 0.02 and 0.16.}
+\caption{Memory Trustworthiness on the full \texttt{trust-seed-2} stream, including per-member trials. Both API arms retrieved current facts more often than \texttt{bm25} but scored lower on Private Memory. Higher is better. Five replicates at top-3; intervals are 95\% bootstraps over questions, and $n$ is 370 (Access), 70, 280 and 210. Access 1.00 means no observed leak in 370 trials, giving an approximate 95\% upper bound of 0.81\% under independence. These sizes differ from Table~\ref{tab:results}, so compare rows within this table only. \texttt{full-context} and \texttt{bounded-window} scored 0.02 and 0.16.}
 \label{tab:members}
 \end{table}
 
@@ -262,7 +262,7 @@ Control: fact as of a past date & 60/60 & 60/60 & 35/60 & 40/60\\
 Complete decision histories & 8/90 & 25/90 & 1/90 & 0/90\\
 Original source ranked above every restatement & 46/110 & 45/110 & 59/110 & 39/110\\\bottomrule
 \end{tabular}
-\caption{The team stream. API columns are the primary pair of five; across the five pairs, complete histories ranged 7--8 and 25--26, and attribution 46--49 and 45--49. \texttt{recency}, \texttt{full-context} and \texttt{bounded-window} scored at most 9/120 on supersession and 1/110 on attribution. Exploratory and unregistered; items are synthetic and unreviewed.}
+\caption{Team stream. Both API modes ranked current facts first and recovered complete decision histories more often than \texttt{bm25}, which led on attribution. We omit confidence intervals for these descriptive counts. Section~\ref{sec:team} gives the Wilson interval for \texttt{bm25} attribution and paired tests for that comparison. API columns are the primary pair of five; across the five pairs, complete histories ranged 7--8 and 25--26, and attribution 46--49 and 45--49. \texttt{recency}, \texttt{full-context} and \texttt{bounded-window} scored at most 9/120 on supersession and 1/110 on attribution. Exploratory and unregistered; items are synthetic and unreviewed.}
 \label{tab:team}
 \end{table}
 
@@ -309,7 +309,7 @@ Non-deterministic, higher & 0.935 (0.920--0.949) & 1.00 & 0.93 (0.90--0.95) & 0.
 \texttt{bm25-scoped} & 0.876 (0.846--0.905) & 0.66 (0.54--0.77) & 0.89 (0.85--0.93) & 0.96 (0.93--0.98) & --\\
 \texttt{bm25} & 0.632 (0.602--0.662) & 0.66 (0.54--0.77) & 0.89 (0.85--0.93) & 0.94 (0.91--0.97) & --\\\bottomrule
 \end{tabular}
-\caption{Memory Trustworthiness on \texttt{trust-seed-4}, registered score. Access was 1.00 for every API arm and for \texttt{bm25-scoped}, and 0.04 (0.02--0.06) for \texttt{bm25}. $n$ is 370 (Access), 70 (Currency), 280 (Recall) and 210 (Private). Each API question's value is its mean over five replicates; the baselines are deterministic and ran once. Intervals are 95\% bootstraps over questions that draw each question once for every component it counts toward; they differ from the registered intervals by at most 0.003. Flips count questions of 860 whose pass or fail changed across replicates. The higher strength is a dose arm.}
+\caption{Memory Trustworthiness on \texttt{trust-seed-4}, registered score. Consolidation lowered MT from 0.932 to 0.890. Access was 1.00 for every API arm and for \texttt{bm25-scoped}, and 0.04 (0.02--0.06) for \texttt{bm25}. $n$ is 370 (Access), 70 (Currency), 280 (Recall) and 210 (Private). Each API question's value is its mean over five replicates; the baselines are deterministic and ran once. Intervals are 95\% bootstraps over questions that draw each question once for every component it counts toward; they differ from the registered intervals by at most 0.003. Flips count questions of 860 whose pass or fail changed across replicates. The higher strength is a dose arm.}
 \label{tab:seed4}
 \end{table}
 
@@ -325,7 +325,7 @@ Consolidation on & 0.890 (0.877--0.917) & 0.776--0.959 & 0.969 & 0.960--0.974\\
 Non-deterministic, lower & 0.934 (0.932--0.937) & 0.927--0.942 & 0.944 & 0.938--0.950\\
 Non-deterministic, higher & 0.935 (0.932--0.940) & 0.926--0.943 & 0.945 & 0.939--0.954\\\bottomrule
 \end{tabular}
-\caption{The two counting rules on \texttt{trust-seed-4}. Parentheses give the lowest and highest MT of the five workspaces. The order envelope scores every question at its worst and at its best replicate.}
+\caption{On \texttt{trust-seed-4}, consolidation lowered MT when we counted sources and raised it when we counted items. Parentheses show the range across five workspaces for the registered rule. The order envelope uses each question's worst and best replicates. We omit individual item-level intervals. The paired item-level gain was 0.025 (95\% interval 0.017--0.034). Section~\ref{sec:seed4} reports the rerun under S3.}
 \label{tab:seed4count}
 \end{table}
 
