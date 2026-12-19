@@ -978,11 +978,10 @@ fn default_on_enabled(value: Option<&str>) -> bool {
     value != Some("0")
 }
 
-/// Parses the org-scope `recall` response (`serializeMemory`,
-/// `:102-123`): `{"data": [{"id", "score", ...}, ...]}`. `score` is the
-/// real activation score (`doc._activationScore ?? doc.activationScore
-/// ?? null`), defaulted to 0.0 here when null or missing - same
-/// convention as `http_stream::parse_retrieve_response`.
+/// Reads the public per-query ranking score, falling back to 0.0 for null
+/// or missing scores. Activation is reported separately in `activationScore`.
+/// Older servers returned activation in `score`. Start a new calibration
+/// series for Brier and ECE when switching between these server versions.
 pub fn parse_recall_response(value: &Value) -> Vec<(String, f64)> {
     value
         .get("data")
@@ -2366,8 +2365,8 @@ mod tests {
     }
 
     #[test]
-    fn parse_recall_response_pairs_each_item_with_its_real_activation_score() {
-        let response = json!({"data": [{"id": "m1", "score": 0.8}, {"id": "m2", "score": 0.3}]});
+    fn parse_recall_response_uses_the_ranking_score_even_when_activation_differs() {
+        let response = json!({"data": [{"id": "m1", "score": 0.8, "activationScore": 0.1}, {"id": "m2", "score": 0.3, "activationScore": 0.9}]});
         assert_eq!(
             parse_recall_response(&response),
             vec![("m1".to_string(), 0.8), ("m2".to_string(), 0.3)]
