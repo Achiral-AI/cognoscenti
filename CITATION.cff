@@ -4,9 +4,9 @@ title: "Cognoscenti: A Benchmark for Trustworthy AI Memory"
 type: software
 authors:
   - name: "Achiral AI"
-version: "0.3.0"
-date-released: "2026-11-13"
-doi: "10.5281/zenodo.24203849"
+version: "0.4.0"
+date-released: "2026-12-18"
+doi: "10.5281/zenodo.21995303"
 repository-code: "https://github.com/Achiral-AI/cognoscenti"
 url: "https://achiral.ai/benchmarks/ai-memory-benchmark"
 license: "Apache-2.0"

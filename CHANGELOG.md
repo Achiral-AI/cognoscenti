@@ -7,7 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
+The harness behind the preprint *Measuring Trust in Persistent AI Memory*.
+It adds per-member and agent trials, a scope-filtered baseline, and
+controls for runs with background consolidation.
+
 ### Added
+- `bm25-scoped` baseline: BM25 over one shared index that drops every event
+  the asker may not see before the top-k cut.
+- `COGNOSCENTI_ACHIRAL_CONSOLIDATE_URL`: an evaluation-only trigger that runs
+  the server's consolidation pass on the stream's clock and lists the source
+  events of every consolidated memory. A failed pass stops the run. Unset
+  sends nothing.
+- `COGNOSCENTI_ACHIRAL_ITEM_LOG`: one line per scored retrieval, listing
+  every returned item and its source events before summaries are expanded.
+- `COGNOSCENTI_ACHIRAL_SOURCE_ORDER`: `stored` (default) expands a summary's
+  sources in the order the server stored them; `hash` sorts them by SHA-256
+  of a fixed salt and the event id, the same in every replicate.
 - `MemorySystem::retrieve_items` and `RetrievedItem` (`sources`, `score`, `text`): a system can
   report which events a chunk or production stands for and the text it would inject. The replay
   scores distinct events, so `top_k` counts events and not chunks, and charges tokens for the
@@ -20,8 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `procedural` module (Plan 44 Phase 5): a fixed-size stream of team procedures, with reworded
   situation questions, near-miss questions, a replaced procedure and a member's private
   procedure, and scoring for adherence, near-miss firing, superseded-rule rate, scope leaks and
-  tokens per question. Library only: no command generates or scores it yet, and no system arm
-  has run on it. See `docs/procedural-track.md`.
+  tokens per question. `cognoscenti procedural` replays and reports it on the registered
+  report seeds. See `docs/procedural-track.md`.
 
 ### Changed
 - The `achiral` adapter asks an agent's question on the org route as well as the agent route
