@@ -8,10 +8,9 @@ Build: `latexmk -pdf paper.tex` (pdflatex, as arXiv expects).
 
 ## Status
 
-Revised draft, 2026-12-15. The result-file deposit is staged as
-`evidence/cognoscenti-mt-results.tar.gz`, with a separate redacted team-stream
-archive. The dataset DOI and formal evidence citation are pending.
-See `ARXIV-SUBMISSION.md` and `evidence/ZENODO-DEPOSIT.md`.
+The manuscript cites the results dataset (10.5281/zenodo.25402447) and software
+(10.5281/zenodo.25402277). See `ARXIV-SUBMISSION.md` for the matching abstract
+and package. The web preprint and reference PDF should be byte-identical.
 
 ## Where each number comes from
 

@@ -2,8 +2,8 @@
 
 ## Status
 
-Not submitted. The manuscript is a draft until the dataset is deposited and its
-version-specific DOI is cited in Availability and in the team-stream section.
+Not submitted. The website and submission package use the same abstract.
+The Availability section lists the software and dataset DOIs.
 
 ## Metadata
 
@@ -13,33 +13,47 @@ version-specific DOI is cited in Availability and in the team-stream section.
   leakage paper went on hold with a cs.CR cross-list the account is not endorsed for).
 - **License:** arXiv non-exclusive distribution license 1.0, as for JCMC and AGGR.
 - **Comments:** 19 pages, 2 figures. Benchmark preprint. Code, streams and registrations: https://github.com/Achiral-AI/cognoscenti
-- **Abstract (273 words, 1,765 characters):**
+- **Abstract (219 words, 1,568 characters):**
 
-Persistent memory gives language models access to past interactions, but retrieval alone does not make a memory trustworthy. Korsakoff's syndrome illustrates the distinction: impaired formation of new memories can coexist with impaired source monitoring and confabulation. In shared AI memory, retrieving a record is not enough: a system must also establish where it came from, whether it is current, and whether the requester may see it.
+Persistent AI memory allows people and agents to share information across interactions. Evaluating such systems requires distinguishing whether a memory retrieves relevant information, respects access boundaries, recognizes updated facts, and preserves an owner's access to private records.
 
-We introduce Cognoscenti, an open benchmark for trustworthiness in shared AI memory. It scores the source events a memory returns rather than a model's answer, with no language-model judge. Memory Trustworthiness is the unweighted mean of four retrieval rates (Access, Currency, Recall, and Private Memory) and is reported only with its components, trial counts, intervals, and baselines.
+We introduce Cognoscenti, an open benchmark that evaluates these properties directly from retrieved source events, without a language-model judge. Its four components, Access, Currency, Recall, and Private Memory, distinguish failures that aggregate retrieval accuracy can conceal.
 
-In a case study of Achiral's memory API on seeded synthetic streams, two API configurations achieved Recall comparable to BM25's (0.91 against 0.89). Neither returned a private note to anyone else in 370 access trials, yet owners found their own private note in only 21 of 54 questions. On a fresh stream, a scope-filtered BM25 scored 0.06 below the API overall, lost on currency, and found owners' private notes more often. With background consolidation on, the API's score fell or rose depending on whether each source of a summary takes its own retrieval slot. On a separate, unregistered team stream, BM25 ranked a fact's original source above its restatements in 59 of 110 questions, against 45–46 for the API's two retrieval modes. Evaluations of shared memory should measure access, currency, and source attribution separately, define what counts as one retrieval, and compare against baselines that enforce the same access rules.
+In a case study of Achiral's memory API, no unauthorized event was returned across 370 distinct access questions. Yet a lexical baseline enforcing identical access rules retrieved owners' private notes more consistently. The API retrieved the current fact on all 70 update questions, compared with 66% for the baseline.
+
+Background consolidation exposed a further problem in measurement. In the first registered experiment, consolidation reduced the benchmark score by 0.042 when each source event occupied a retrieval slot and increased it by 0.025 when each summary occupied one slot. The reversal persisted after controlling for source order.
+
+The study evaluates one commercial system on synthetic streams developed by the same organization. Its findings do not establish generality across systems or real team histories.
+
+Evaluations of shared AI memory must distinguish access from recall and define the unit of retrieval before comparing systems that consolidate records into summaries.
 
 ## Upload package
 
 `arxiv/memory-trustworthiness-arxiv-source.tar.gz`: `paper.tex`, `paper.bbl` (precompiled
 bibliography, so arXiv needs no `.bib`), and the two figure PDFs. Compiles with pdflatex from
 the tarball, 19 pages, all fonts embedded. Reference PDF: `arxiv/memory-trustworthiness-reference.pdf`.
-Rebuild both after the DOI is added (`latexmk -pdf paper.tex`, then repeat the package step).
-
-The redacted team-stream evidence (December 14 API runs, December 15 baselines) is archived locally in
-`evidence/track-c-2026-12-14-redacted.tar.gz`. It is separate from the arXiv
-source tarball and has not been deposited. Include it with the result-file
-deposit; it backs Section 7.5 and Table 6.
+The archive contains the same paper.tex and paper.bbl as the manuscript directory.
+The team-stream evidence is part of the dataset cited in Availability and is separate from the upload package.
 
 ## Before submitting
 
-1. Deposit both archives in `evidence/` on Zenodo as described in
-   `evidence/ZENODO-DEPOSIT.md`. Add the version-specific DOI to Availability
-   and cite the team-stream evidence in Section 7.5.
-2. Commit the paper directory, the user-scope preregistration and its result note in
-   `cognoscenti`, so the links in the paper resolve.
-3. Fix `CITATION.cff`, `.zenodo.json` and `docs/implementation.md`, which still say no live run exists.
-4. Check the arXiv preview: author, affiliation, both figures.
-5. Wait until the consolidation leakage hold clears or is answered, so both papers aren't in moderation with open questions.
+1. Confirm that the approved website PDF matches the reference PDF.
+2. Check the arXiv preview for the author, affiliation, abstract, and both figures.
+3. Check the status of the consolidation leakage paper before submitting.
+
+## Rebuild the local package
+
+Run from this directory after rebuilding the paper and bibliography. The two figures are tracked in the reports directory. The generated archive is local.
+
+```sh
+set -e
+mkdir -p arxiv/src
+cp paper.tex paper.bbl arxiv/src/
+figures=../../reports/memory-trustworthiness-2026-11-28/figures
+cp "$figures/fig2_components.pdf" "$figures/fig8_categories.pdf" arxiv/src/
+COPYFILE_DISABLE=1 tar czf arxiv/memory-trustworthiness-arxiv-source.tar.gz \
+  -C arxiv/src paper.tex paper.bbl fig2_components.pdf fig8_categories.pdf
+cp paper.pdf arxiv/memory-trustworthiness-reference.pdf
+```
+
+Extract the archive into an empty directory and run pdfLaTeX three times. Compare the resulting text with the reference PDF before uploading.

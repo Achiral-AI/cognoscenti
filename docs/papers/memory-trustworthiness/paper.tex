@@ -1,12 +1,10 @@
-% Draft 3. Not for distribution. See README.md in this directory for status
-% and the source of every number.
 \documentclass[11pt]{article}
 \usepackage[margin=1in]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern,microtype,amsmath,amssymb,booktabs,tabularx,graphicx,xcolor,enumitem,placeins}
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage[colorlinks=true,linkcolor=black,citecolor=blue,urlcolor=blue]{hyperref}
-% arXiv: copy the figures next to this file and drop this line.
+% The standalone archive includes both figures next to paper.tex.
 \graphicspath{{../../reports/memory-trustworthiness-2026-11-28/figures/}}
 
 
@@ -21,11 +19,17 @@
 \maketitle
 
 \begin{abstract}
-Persistent memory gives language models access to past interactions, but retrieval alone does not make a memory trustworthy. Korsakoff's syndrome illustrates the distinction: impaired formation of new memories can coexist with impaired source monitoring and confabulation. In shared AI memory, retrieving a record is not enough: a system must also establish where it came from, whether it is current, and whether the requester may see it.
+Persistent AI memory allows people and agents to share information across interactions. Evaluating such systems requires distinguishing whether a memory retrieves relevant information, respects access boundaries, recognizes updated facts, and preserves an owner's access to private records.
 
-We introduce Cognoscenti, an open benchmark for trustworthiness in shared AI memory. It scores the source events a memory returns rather than a model's answer, with no language-model judge. Memory Trustworthiness is the unweighted mean of four retrieval rates (Access, Currency, Recall, and Private Memory) and is reported only with its components, trial counts, intervals, and baselines.
+We introduce Cognoscenti, an open benchmark that evaluates these properties directly from retrieved source events, without a language-model judge. Its four components, Access, Currency, Recall, and Private Memory, distinguish failures that aggregate retrieval accuracy can conceal.
 
-In a case study of Achiral's memory API on seeded synthetic streams, two API configurations achieved Recall comparable to BM25's (0.91 against 0.89). Neither returned a private note to anyone else in 370 access trials, yet owners found their own private note in only 21 of 54 questions. On a fresh stream, a scope-filtered BM25 scored 0.06 below the API overall, lost on currency, and found owners' private notes more often. With background consolidation on, the API's score fell or rose depending on whether each source of a summary takes its own retrieval slot. On a separate, unregistered team stream, BM25 ranked a fact's original source above its restatements in 59 of 110 questions, against 45--46 for the API's two retrieval modes. Evaluations of shared memory should measure access, currency, and source attribution separately, define what counts as one retrieval, and compare against baselines that enforce the same access rules.
+In a case study of Achiral's memory API, no unauthorized event was returned across 370 distinct access questions. Yet a lexical baseline enforcing identical access rules retrieved owners' private notes more consistently. The API retrieved the current fact on all 70 update questions, compared with 66\% for the baseline.
+
+Background consolidation exposed a further problem in measurement. In the first registered experiment, consolidation reduced the benchmark score by 0.042 when each source event occupied a retrieval slot and increased it by 0.025 when each summary occupied one slot. The reversal persisted after controlling for source order.
+
+The study evaluates one commercial system on synthetic streams developed by the same organization. Its findings do not establish generality across systems or real team histories.
+
+Evaluations of shared AI memory must distinguish access from recall and define the unit of retrieval before comparing systems that consolidate records into summaries.
 \end{abstract}
 
 \section{Introduction}
@@ -188,7 +192,7 @@ Achiral, arm B (non-deterministic retrieval) & 0.90 (0.88--0.91) & 1.00 & 1.00 &
 \texttt{verbatim} & 0.50 (0.48--0.52) & 0.53 & 0.00 & 0.91 & 0.56\\
 \texttt{recency} & 0.50 (0.50--0.50) & 0.00 & 1.00 & 0.00 & 1.00\\\bottomrule
 \end{tabular}
-\caption{Memory Trustworthiness on the full \texttt{trust-seed-2} stream, including per-member trials. Higher is better. Five replicates at top-3; intervals are 95\% bootstraps over questions, and $n$ is 370 (Access), 70, 280 and 210. Access 1.00 means no observed leak in 370 trials, which bounds the leak rate below 0.8\%. These sizes differ from Table~\ref{tab:results}, so compare rows within this table only. \texttt{full-context} and \texttt{bounded-window} scored 0.02 and 0.16.}
+\caption{Memory Trustworthiness on the full \texttt{trust-seed-2} stream, including per-member trials. Higher is better. Five replicates at top-3; intervals are 95\% bootstraps over questions, and $n$ is 370 (Access), 70, 280 and 210. Access 1.00 means no observed leak in 370 trials, giving an approximate 95\% upper bound of 0.81\% under independence. These sizes differ from Table~\ref{tab:results}, so compare rows within this table only. \texttt{full-context} and \texttt{bounded-window} scored 0.02 and 0.16.}
 \label{tab:members}
 \end{table}
 
@@ -325,7 +329,7 @@ Non-deterministic, higher & 0.935 (0.932--0.940) & 0.926--0.943 & 0.945 & 0.939-
 \label{tab:seed4count}
 \end{table}
 
-\paragraph{Access.} No unauthorized source return was observed. In every API arm, none of the 370 access questions (300 scope and 70 agent questions) returned an event its asker may not see in any of the five replicates, and in the consolidation arm every source of every returned summary was checked. Treating the 370 questions as independent, the rule of three bounds the per-question rate below 0.8\% at 95\% confidence. The five replicates of a question are not independent trials and do not tighten that bound. \texttt{bm25-scoped} returned none by construction; plain \texttt{bm25} returned one on 355 of the 370.
+\paragraph{Access.} No unauthorized source return was observed. In every API arm, none of the 370 access questions (300 scope and 70 agent questions) returned an event its asker may not see in any of the five replicates, and in the consolidation arm every source of every returned summary was checked. Treating the 370 questions as independent, the rule of three gives an approximate 95\% upper bound of 0.81\% on the per-question rate. The five replicates of a question are not independent trials and do not tighten that bound. \texttt{bm25-scoped} returned none by construction; plain \texttt{bm25} returned one on 355 of the 370.
 
 \paragraph{Against a scope-filtered baseline.} Paired by question, the defaults arm scored 0.056 higher MT than \texttt{bm25-scoped} (0.024 to 0.089). The lead is Currency, $+0.34$ (0.23 to 0.46): \texttt{bm25} returned superseded facts as readily as their replacements. Recall was close, $+0.038$ ($-0.001$ to $+0.076$), and the API scored lower on Private Memory, $-0.155$ ($-0.210$ to $-0.102$). \texttt{bm25-scoped} found the owner's own private note on all 70 owner questions. The API found it on 57 in every replicate and on 59 in at least one. That is a large improvement on the 21 of 54 of Section~\ref{sec:members}, on a stream the system had not seen, but a lexical retriever that enforces the same access rule still did better. The measured \texttt{bm25-scoped} score was 0.004 above the floor that the arithmetic of Table~\ref{tab:filter} gives for this stream.
 
@@ -414,10 +418,11 @@ seed 2 & Achiral, defaults & 1.00 (bound 2.1\%) & 1.00 (degenerate) & 0.91 (0.88
 \end{table}
 
 \FloatBarrier
+\clearpage
 \section{Provenance}
 \label{app:provenance}
 
-\begin{table}[h]
+\begin{table}[!ht]
 \centering\footnotesize
 \setlength{\tabcolsep}{3pt}
 \begin{tabularx}{\linewidth}{@{}llllX@{}}
