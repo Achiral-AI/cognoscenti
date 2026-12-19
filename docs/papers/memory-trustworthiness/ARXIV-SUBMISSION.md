@@ -2,7 +2,7 @@
 
 ## Status
 
-Not submitted. The website and submission package use the same abstract.
+Draft 8557404. The revised abstract and source package differ from the original publication in PR 107.
 The Availability section lists the software and dataset DOIs.
 
 ## Metadata
@@ -13,19 +13,19 @@ The Availability section lists the software and dataset DOIs.
   leakage paper went on hold with a cs.CR cross-list the account is not endorsed for).
 - **License:** arXiv non-exclusive distribution license 1.0, as for JCMC and AGGR.
 - **Comments:** 19 pages, 2 figures. Benchmark preprint. Code, streams and registrations: https://github.com/Achiral-AI/cognoscenti
-- **Abstract (219 words, 1,568 characters):**
+- **Abstract (240 words, 1,617 characters):**
 
-Persistent AI memory allows people and agents to share information across interactions. Evaluating such systems requires distinguishing whether a memory retrieves relevant information, respects access boundaries, recognizes updated facts, and preserves an owner's access to private records.
+A shared AI memory can protect private records from unauthorized access yet fail to retrieve them for their owners. Aggregate retrieval accuracy can conceal this distinction.
 
-We introduce Cognoscenti, an open benchmark that evaluates these properties directly from retrieved source events, without a language-model judge. Its four components, Access, Currency, Recall, and Private Memory, distinguish failures that aggregate retrieval accuracy can conceal.
+We introduce Cognoscenti, an open benchmark that evaluates shared AI memory directly from retrieved source events, without a language-model judge. Its four components measure whether the system respects access boundaries (Access), retrieves current facts (Currency), finds relevant evidence (Recall), and returns private notes to their owners (Private Memory).
 
-In a case study of Achiral's memory API, no unauthorized event was returned across 370 distinct access questions. Yet a lexical baseline enforcing identical access rules retrieved owners' private notes more consistently. The API retrieved the current fact on all 70 update questions, compared with 66% for the baseline.
+We evaluated Achiral's ACT-R-inspired memory system through its public API. Across 370 distinct access questions, the system returned no unauthorized events. It retrieved the current fact among the top three source events on all 70 update questions, compared with 66% for BM25 under identical access rules. BM25 retrieved the owner's private note on all 70 owner questions. Achiral did so on 57 questions in every replicate and on 59 in at least one.
 
-Background consolidation exposed a further problem in measurement. In the first registered experiment, consolidation reduced the benchmark score by 0.042 when each source event occupied a retrieval slot and increased it by 0.025 when each summary occupied one slot. The reversal persisted after controlling for source order.
+In the first registered test of background consolidation, the benchmark score fell by 0.042 when each source event occupied one retrieval slot and rose by 0.025 when each summary occupied one slot. The reversal persisted after controlling for source order.
 
-The study evaluates one commercial system on synthetic streams developed by the same organization. Its findings do not establish generality across systems or real team histories.
+Achiral developed the benchmark, generated the synthetic streams, and built the only memory product tested. The findings may not generalize to other architectures or real team histories.
 
-Evaluations of shared AI memory must distinguish access from recall and define the unit of retrieval before comparing systems that consolidate records into summaries.
+Benchmarks for shared AI memory should measure access and recall separately and define what counts as one retrieval before comparing systems that consolidate records into summaries.
 
 ## Upload package
 
