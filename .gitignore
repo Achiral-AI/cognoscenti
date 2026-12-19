@@ -24,3 +24,6 @@ Cargo.lock
 *.json
 !src/**/*.json
 !datasets/**/*.json
+
+# arXiv source bundle; rebuilt from paper.tex, and arXiv keeps the submitted copy
+docs/papers/memory-trustworthiness/arxiv/

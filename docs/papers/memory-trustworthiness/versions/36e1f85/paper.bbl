@@ -1,0 +1,212 @@
+\begin{thebibliography}{28}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Anderson and Schooler(1991)]{anderson1991reflections}
+John~R. Anderson and Lael~J. Schooler.
+\newblock Reflections of the environment in memory.
+\newblock \emph{Psychological Science}, 2\penalty0 (6):\penalty0 396--408,
+  1991.
+
+\bibitem[Anderson et~al.(2004)Anderson, Bothell, Byrne, Douglass, Lebiere, and
+  Qin]{anderson2004integrated}
+John~R. Anderson, Daniel Bothell, Michael~D. Byrne, Scott Douglass, Christian
+  Lebiere, and Yulin Qin.
+\newblock An integrated theory of the mind.
+\newblock \emph{Psychological Review}, 111\penalty0 (4):\penalty0 1036--1060,
+  2004.
+
+\bibitem[Brier(1950)]{brier1950}
+Glenn~W. Brier.
+\newblock Verification of forecasts expressed in terms of probability.
+\newblock \emph{Monthly Weather Review}, 78\penalty0 (1):\penalty0 1--3, 1950.
+
+\bibitem[Chhikara et~al.(2025)Chhikara, Khant, Aryan, Singh, and
+  Yadav]{chhikara2025mem0}
+Prateek Chhikara, Dev Khant, Saket Aryan, Taranjeet Singh, and Deshraj Yadav.
+\newblock {Mem0}: Building production-ready {AI} agents with scalable long-term
+  memory.
+\newblock \emph{arXiv preprint arXiv:2504.19413}, 2025.
+
+\bibitem[Efron and Tibshirani(1993)]{efron1993bootstrap}
+Bradley Efron and Robert~J. Tibshirani.
+\newblock \emph{An Introduction to the Bootstrap}.
+\newblock Chapman \& Hall, 1993.
+
+\bibitem[Guo et~al.(2017)Guo, Pleiss, Sun, and Weinberger]{guo2017calibration}
+Chuan Guo, Geoff Pleiss, Yu~Sun, and Kilian~Q. Weinberger.
+\newblock On calibration of modern neural networks.
+\newblock In \emph{Proceedings of the 34th International Conference on Machine
+  Learning (ICML)}, volume~70 of \emph{Proceedings of Machine Learning
+  Research}, pages 1321--1330, 2017.
+
+\bibitem[Gupta et~al.(2026)Gupta, Mohammadi~Sepahvand, Kumar, Subakan, Gella,
+  No{\"e}l, Taslakian, Bagdasarian, and Zantedeschi]{gupta2026pisas}
+Shubham Gupta, Nazanin Mohammadi~Sepahvand, Abhinav Kumar, Cem Subakan,
+  Spandana Gella, Pierre-Andr{\'e} No{\"e}l, Perouz Taslakian, Eugene
+  Bagdasarian, and Valentina Zantedeschi.
+\newblock {PiSAs}: Benchmarking contextual integrity in multi-user agentic
+  systems.
+\newblock \emph{arXiv preprint arXiv:2607.05318}, 2026.
+
+\bibitem[Hanley and Lippman-Hand(1983)]{hanley1983nothing}
+James~A. Hanley and Abby Lippman-Hand.
+\newblock If nothing goes wrong, is everything all right? {I}nterpreting zero
+  numerators.
+\newblock \emph{JAMA}, 249\penalty0 (13):\penalty0 1743--1745, 1983.
+
+\bibitem[Hu et~al.(2026)Hu, Wang, and McAuley]{hu2025memoryagentbench}
+Yuanzhe Hu, Yu~Wang, and Julian McAuley.
+\newblock Evaluating memory in {LLM} agents via incremental multi-turn
+  interactions.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2026.
+\newblock arXiv:2507.05257.
+
+\bibitem[Johnson et~al.(1993)Johnson, Hashtroudi, and
+  Lindsay]{johnson1993source}
+Marcia~K. Johnson, Shahin Hashtroudi, and D.~Stephen Lindsay.
+\newblock Source monitoring.
+\newblock \emph{Psychological Bulletin}, 114\penalty0 (1):\penalty0 3--28,
+  1993.
+\newblock \doi{10.1037/0033-2909.114.1.3}.
+
+\bibitem[Kessels et~al.(2008)Kessels, Kortrijk, Wester, and
+  Nys]{kessels2008confabulation}
+Roy P.~C. Kessels, Hans~E. Kortrijk, Arie~J. Wester, and Gudrun M.~S. Nys.
+\newblock Confabulation behavior and false memories in {Korsakoff's} syndrome:
+  Role of source memory and executive functioning.
+\newblock \emph{Psychiatry and Clinical Neurosciences}, 62\penalty0
+  (2):\penalty0 220--225, 2008.
+\newblock \doi{10.1111/j.1440-1819.2008.01758.x}.
+
+\bibitem[Lewis et~al.(2020)Lewis, Perez, Piktus, Petroni, Karpukhin, Goyal,
+  K{\"u}ttler, Lewis, Yih, Rockt{\"a}schel, Riedel, and Kiela]{lewis2020rag}
+Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir
+  Karpukhin, Naman Goyal, Heinrich K{\"u}ttler, Mike Lewis, Wen-tau Yih, Tim
+  Rockt{\"a}schel, Sebastian Riedel, and Douwe Kiela.
+\newblock Retrieval-augmented generation for knowledge-intensive {NLP} tasks.
+\newblock In \emph{Advances in Neural Information Processing Systems 33
+  (NeurIPS)}, 2020.
+
+\bibitem[Liu et~al.(2024)Liu, Lin, Hewitt, Paranjape, Bevilacqua, Petroni, and
+  Liang]{liu2024lost}
+Nelson~F. Liu, Kevin Lin, John Hewitt, Ashwin Paranjape, Michele Bevilacqua,
+  Fabio Petroni, and Percy Liang.
+\newblock Lost in the middle: How language models use long contexts.
+\newblock \emph{Transactions of the Association for Computational Linguistics},
+  12:\penalty0 157--173, 2024.
+
+\bibitem[Maharana et~al.(2024)Maharana, Lee, Tulyakov, Bansal, Barbieri, and
+  Fang]{maharana2024locomo}
+Adyasha Maharana, Dong-Ho Lee, Sergey Tulyakov, Mohit Bansal, Francesco
+  Barbieri, and Yuwei Fang.
+\newblock Evaluating very long-term conversational memory of {LLM} agents.
+\newblock In \emph{Proceedings of the 62nd Annual Meeting of the Association
+  for Computational Linguistics (ACL)}, 2024.
+\newblock arXiv:2402.17753.
+
+\bibitem[Martin(2026)]{anthropic2026components}
+Lance Martin.
+\newblock The components of agent memory.
+\newblock Anthropic Engineering,
+  \url{https://www.anthropic.com/research/components-of-agent-memory}, 2026.
+
+\bibitem[Naeini et~al.(2015)Naeini, Cooper, and Hauskrecht]{naeini2015bbq}
+Mahdi~Pakdaman Naeini, Gregory Cooper, and Milos Hauskrecht.
+\newblock Obtaining well calibrated probabilities using {B}ayesian binning.
+\newblock In \emph{Proceedings of the AAAI Conference on Artificial
+  Intelligence}, volume~29, 2015.
+\newblock \doi{10.1609/aaai.v29i1.9602}.
+
+\bibitem[Packer et~al.(2023)Packer, Wooders, Lin, Fang, Patil, Stoica, and
+  Gonzalez]{packer2023memgpt}
+Charles Packer, Sarah Wooders, Kevin Lin, Vivian Fang, Shishir~G. Patil, Ion
+  Stoica, and Joseph~E. Gonzalez.
+\newblock {MemGPT}: Towards {LLMs} as operating systems.
+\newblock \emph{arXiv preprint arXiv:2310.08560}, 2023.
+
+\bibitem[Rasmussen et~al.(2025)Rasmussen, Paliychuk, Beauvais, Ryan, and
+  Chalef]{rasmussen2025zep}
+Preston Rasmussen, Pavlo Paliychuk, Travis Beauvais, Jack Ryan, and Daniel
+  Chalef.
+\newblock Zep: A temporal knowledge graph architecture for agent memory.
+\newblock \emph{arXiv preprint arXiv:2501.13956}, 2025.
+
+\bibitem[Ren et~al.(2026)Ren, Yang, Chen, Zhao, Fu, Shu, Zhang, Xu, Guo, and
+  Yan]{ren2026gatemem}
+Zhe Ren, Yibo Yang, Yimeng Chen, Zijun Zhao, Benshuo Fu, Zhihao Shu, Bingjie
+  Zhang, Yangyang Xu, Dandan Guo, and Shuicheng Yan.
+\newblock {GateMem}: Benchmarking memory governance in multi-principal
+  shared-memory agents.
+\newblock \emph{arXiv preprint arXiv:2606.18829}, 2026.
+
+\bibitem[Rezazadeh et~al.(2025)Rezazadeh, Li, Lou, Zhao, Wei, and
+  Bao]{rezazadeh2025collaborative}
+Alireza Rezazadeh, Zichao Li, Ange Lou, Yuying Zhao, Wei Wei, and Yujia Bao.
+\newblock Collaborative memory: Multi-user memory sharing in {LLM} agents with
+  dynamic access control.
+\newblock \emph{arXiv preprint arXiv:2505.18279}, 2025.
+
+\bibitem[Robertson and Zaragoza(2009)]{robertson2009bm25}
+Stephen Robertson and Hugo Zaragoza.
+\newblock The probabilistic relevance framework: {BM25} and beyond.
+\newblock \emph{Foundations and Trends in Information Retrieval}, 3\penalty0
+  (4):\penalty0 333--389, 2009.
+
+\bibitem[Tulving(1972)]{tulving1972episodic}
+Endel Tulving.
+\newblock Episodic and semantic memory.
+\newblock In Endel Tulving and Wayne Donaldson, editors, \emph{Organization of
+  Memory}, pages 381--403. Academic Press, New York, 1972.
+
+\bibitem[Tulving and Thomson(1973)]{tulving1973encoding}
+Endel Tulving and Donald~M. Thomson.
+\newblock Encoding specificity and retrieval processes in episodic memory.
+\newblock \emph{Psychological Review}, 80\penalty0 (5):\penalty0 352--373,
+  1973.
+\newblock \doi{10.1037/h0020071}.
+
+\bibitem[Underwood(1957)]{underwood1957interference}
+Benton~J. Underwood.
+\newblock Interference and forgetting.
+\newblock \emph{Psychological Review}, 64\penalty0 (1):\penalty0 49--60, 1957.
+\newblock \doi{10.1037/h0044616}.
+
+\bibitem[van Miltenburg et~al.(2021)van Miltenburg, van~der Lee, and
+  Krahmer]{vanmiltenburg2021preregistering}
+Emiel van Miltenburg, Chris van~der Lee, and Emiel Krahmer.
+\newblock Preregistering {NLP} research.
+\newblock In \emph{Proceedings of the 2021 Conference of the North American
+  Chapter of the Association for Computational Linguistics (NAACL)}, pages
+  613--623, 2021.
+\newblock \doi{10.18653/v1/2021.naacl-main.51}.
+
+\bibitem[Wang et~al.(2026)Wang, Unal, Zhang, Ghadar, and Tang]{wang2026mixua}
+Yunzhe Wang, Mesut~Erhan Unal, Sheng Zhang, Shabnam Ghadar, and Peng Tang.
+\newblock Who remembers what? multi-granularity memory extraction for
+  multi-user, multi-agent interaction.
+\newblock \emph{arXiv preprint arXiv:2611.10439}, 2026.
+
+\bibitem[Wu et~al.(2025)Wu, Wang, Yu, Zhang, Chang, and Yu]{wu2025longmemeval}
+Di~Wu, Hongwei Wang, Wenhao Yu, Yuwei Zhang, Kai-Wei Chang, and Dong Yu.
+\newblock {LongMemEval}: Benchmarking chat assistants on long-term interactive
+  memory.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2025.
+\newblock arXiv:2410.10813.
+
+\bibitem[Zeng et~al.(2024)Zeng, Zhang, He, Xing, Liu, Xu, Ren, Wang, Yin,
+  Chang, and Tang]{zeng2024goodbad}
+Shenglai Zeng, Jiankun Zhang, Pengfei He, Yue Xing, Yiding Liu, Han Xu, Jie
+  Ren, Shuaiqiang Wang, Dawei Yin, Yi~Chang, and Jiliang Tang.
+\newblock The good and the bad: Exploring privacy issues in retrieval-augmented
+  generation ({RAG}).
+\newblock In \emph{Findings of the Association for Computational Linguistics:
+  ACL 2024}, pages 4505--4524, 2024.
+\newblock \doi{10.18653/v1/2024.findings-acl.267}.
+
+\end{thebibliography}

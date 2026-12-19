@@ -12,6 +12,9 @@ The manuscript cites the results dataset (10.5281/zenodo.25402447) and software
 (10.5281/zenodo.25402277). See `ARXIV-SUBMISSION.md` for the matching abstract
 and package. The web preprint and reference PDF should be byte-identical.
 
+The [archived review copy](versions/36e1f85/README.md) preserves the 248-word
+abstract and its build inputs from before the final revisions to PR 107.
+
 ## Where each number comes from
 
 | Paper claim | Source |
