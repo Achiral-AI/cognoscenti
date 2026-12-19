@@ -217,7 +217,7 @@ seed 2, full stream & 0.64 & 0.88 & 0.90\\\bottomrule
 \label{tab:filter}
 \end{table}
 
-The floor is 0.04 below the system on seed 2, 0.01 below on the full stream and on seed 1, and 0.02 below on seed 0. On seed 1 it is above P0 and P1. A filtered baseline could score higher than its floor, so these data do not show that the system beats a scope-filtered BM25 on this benchmark. They show where it differs: on seed 2 it leads on Currency (1.00 against 0.71) and trails on Private Memory (0.78 against 0.93). BM25's Private Memory score is not an artifact of leaking. The asker in those questions owns the note, so a filter would keep it.
+Using the rounded values in the table, the floor trails the best API arm by 0.04 on seed 2, 0.01 on seed 1, and 0.02 on both seed 0 and the full seed-2 stream. On seed 1 it is above P0 and P1. A filtered baseline could score higher than its floor, so these data do not show that the system beats a scope-filtered BM25 on this benchmark. They show where it differs: on seed 2 it leads on Currency (1.00 against 0.71) and trails on Private Memory (0.78 against 0.93). BM25's Private Memory score is not an artifact of leaking. The asker in those questions owns the note, so a filter would keep it.
 
 \subsection{Natural names}
 \label{sec:natural}
@@ -325,7 +325,7 @@ Consolidation on & 0.890 (0.877--0.917) & 0.776--0.959 & 0.969 & 0.960--0.974\\
 Non-deterministic, lower & 0.934 (0.932--0.937) & 0.927--0.942 & 0.944 & 0.938--0.950\\
 Non-deterministic, higher & 0.935 (0.932--0.940) & 0.926--0.943 & 0.945 & 0.939--0.954\\\bottomrule
 \end{tabular}
-\caption{On \texttt{trust-seed-4}, consolidation lowered MT when we counted sources and raised it when we counted items. Parentheses show the range across five workspaces for the registered rule. The order envelope uses each question's worst and best replicates. We omit individual item-level intervals. The paired item-level gain was 0.025 (95\% interval 0.017--0.034). Section~\ref{sec:seed4} reports the rerun under S3.}
+\caption{On \texttt{trust-seed-4}, consolidation lowered MT when we counted sources and raised it when we counted items. Parentheses show the range across five workspaces for the registered rule. The order envelope uses each question's worst and best replicates. We omit individual item-level intervals. The paired item-level gain was 0.025 (95\% interval 0.017--0.034). In the rerun, the item-level score rose by 0.022 (95\% interval 0.014--0.031).}
 \label{tab:seed4count}
 \end{table}
 
@@ -400,20 +400,20 @@ The leak trials use synthetic notes and describe no attack on a deployed system.
 \begin{tabular}{@{}llcccc@{}}
 \toprule
 Stream & System or arm & Access & Currency & Recall & Private\\\midrule
-seed 0 & Achiral, first run & 1.00 (bound 2.1\%) & 0.86 (0.77--0.93) & 0.88 (0.84--0.91) & 0.46 (0.37--0.55)\\
- & Achiral, keyword candidates & 1.00 (bound 2.1\%) & 1.00 (degenerate) & 0.90 (0.86--0.93) & 0.61 (0.52--0.69)\\
+seed 0 & Achiral, first run & 1.00 (bound 2.13\%) & 0.86 (0.77--0.93) & 0.88 (0.84--0.91) & 0.46 (0.37--0.55)\\
+ & Achiral, keyword candidates & 1.00 (bound 2.13\%) & 1.00 (degenerate) & 0.90 (0.86--0.93) & 0.61 (0.52--0.69)\\
  & \texttt{bm25} & 0.12 (0.07--0.18) & 0.60 (0.49--0.71) & 0.87 (0.83--0.91) & 0.95 (0.91--0.98)\\
  & \texttt{verbatim} & 0.60 (0.51--0.67) & 0.00 (degenerate) & 0.90 (0.86--0.93) & 0.41 (0.32--0.50)\\\midrule
-seed 1 & Achiral P0 & 1.00 (bound 2.2\%) & 0.93 (0.86--0.99) & 0.90 (0.86--0.93) & 0.56 (0.47--0.65)\\
- & Achiral P1 & 1.00 (bound 2.2\%) & 1.00 (degenerate) & 0.89 (0.85--0.92) & 0.67 (0.58--0.75)\\
- & Achiral P2 & 1.00 (bound 2.2\%) & 1.00 (degenerate) & 0.89 (0.85--0.92) & 0.75 (0.68--0.83)\\
+seed 1 & Achiral P0 & 1.00 (bound 2.17\%) & 0.93 (0.86--0.99) & 0.90 (0.86--0.93) & 0.56 (0.47--0.65)\\
+ & Achiral P1 & 1.00 (bound 2.17\%) & 1.00 (degenerate) & 0.89 (0.85--0.92) & 0.67 (0.58--0.75)\\
+ & Achiral P2 & 1.00 (bound 2.17\%) & 1.00 (degenerate) & 0.89 (0.85--0.92) & 0.75 (0.68--0.83)\\
  & \texttt{bm25} & 0.07 (0.04--0.12) & 0.77 (0.67--0.87) & 0.87 (0.83--0.90) & 0.96 (0.91--0.99)\\
  & \texttt{verbatim} & 0.61 (0.53--0.69) & 0.03 (0.00--0.07) & 0.89 (0.85--0.93) & 0.39 (0.31--0.48)\\\midrule
-seed 2 & Achiral, defaults & 1.00 (bound 2.1\%) & 1.00 (degenerate) & 0.91 (0.88--0.94) & 0.78 (0.71--0.86)\\
+seed 2 & Achiral, defaults & 1.00 (bound 2.13\%) & 1.00 (degenerate) & 0.91 (0.88--0.94) & 0.78 (0.71--0.86)\\
  & \texttt{bm25} & 0.11 (0.06--0.17) & 0.71 (0.60--0.81) & 0.89 (0.85--0.93) & 0.93 (0.88--0.97)\\
  & \texttt{verbatim} & 0.53 (0.45--0.61) & 0.00 (degenerate) & 0.91 (0.88--0.95) & 0.40 (0.31--0.49)\\\bottomrule
 \end{tabular}
-\caption{Components with 95\% bootstrap intervals (10{,}000 draws over questions, five replicates). Trial counts for Access, Currency, Recall and Private Memory are 141, 70, 280 and 123 on seed 0; 138, 70, 280 and 114 on seed 1; and 141, 70, 280 and 120 on seed 2. ``Degenerate'' means every question had the same outcome, so the bootstrap has no width. On all three streams \texttt{recency} scored 0.00, 1.00, 0.00 and 1.00. \texttt{full-context} and \texttt{bounded-window} scored at most 0.01 on every component.}
+\caption{Components with 95\% bootstrap intervals (10{,}000 draws over questions, five replicates). In every API arm, the interval for Private Memory was wider than the one for Recall. On seed 2 the respective intervals were 0.71--0.86 and 0.88--0.94. Trial counts for Access, Currency, Recall and Private Memory are 141, 70, 280 and 123 on seed 0; 138, 70, 280 and 114 on seed 1; and 141, 70, 280 and 120 on seed 2. ``Degenerate'' means every question had the same outcome, so the bootstrap has no width. On all three streams \texttt{recency} scored 0.00, 1.00, 0.00 and 1.00. \texttt{full-context} and \texttt{bounded-window} scored at most 0.01 on every component.}
 \label{tab:intervals}
 \end{table}
 
