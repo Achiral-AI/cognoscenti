@@ -4,7 +4,7 @@ If you use Cognoscenti or the public benchmark artifacts, please cite the
 repository and the benchmark report. GitHub will surface citation metadata
 from [`CITATION.cff`](../CITATION.cff).
 
-Version DOI for v0.3.0: [10.5281/zenodo.24203849](https://doi.org/10.5281/zenodo.24203849)
+Version DOI for v0.4.0: [10.5281/zenodo.25402277](https://doi.org/10.5281/zenodo.25402277)
 
 Concept DOI (always resolves to the latest version): [10.5281/zenodo.21995303](https://doi.org/10.5281/zenodo.21995303)
 
@@ -17,8 +17,8 @@ Software Heritage source archive: [`swh:1:snp:5b87eaaef416c6828bbb6b775d10d67449
   author = {{Achiral AI}},
   title = {Cognoscenti: A Benchmark for Trustworthy AI Memory},
   year = {2026},
-  version = {0.3.0},
-  doi = {10.5281/zenodo.24203849},
+  version = {0.4.0},
+  doi = {10.5281/zenodo.25402277},
   url = {https://github.com/Achiral-AI/cognoscenti}
 }
 
