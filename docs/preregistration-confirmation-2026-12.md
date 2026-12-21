@@ -128,4 +128,29 @@ of data. It does not show how a real team's memory behaves.
 
 ## Deviations
 
-None yet.
+All three entries are dated 2026-12-21, about 04:05 UTC. Replicate 1 was running
+in both arms, and the summary line for replicate 0 (recall@3 and leak count) had
+been read. No arm, threshold, component, build, stream or setting changes, so the
+label stays.
+
+1. **One database per arm, not per replicate.** The design says a fresh
+   organization and database per replicate. Each arm has one Mongo database
+   (`achiral_bench_conf_conf-defaults`, `achiral_bench_conf_conf-noise-025`)
+   holding five fresh organizations, one per replicate. The organization is what
+   separates replicates: each has its own vector-store tenant, and the harness
+   does not start a replicate unless the server reports nothing written for that
+   organization. The trust-seed-4 arms, including the order-rerun defaults behind
+   the 0.934, were laid out the same way, so C4 compares like with like. The item
+   log cannot show on its own that replicates did not mix, because every replicate
+   replays the same event ids.
+2. **The start receipts do not record this file's SHA-256.** `run_receipts.py`
+   has no field for it. The registration was committed in `41dedd3` at 23:38:55
+   UTC on 2026-12-20 with SHA-256
+   `feb61a5482e448a7e5409f5f32b0ff71b0f0f9fcd5fedea6bfde5a6bee57bed6`. Both start
+   receipts were taken at 23:47:07 UTC, and the file did not change between that
+   commit and this entry.
+3. **The receipts do not record the server's noise and consolidation settings.**
+   They were read from each arm's database during the run instead. All five
+   defaults organizations hold noise 0 and all five noise-025 organizations hold
+   noise 0.25, with consolidation off and `rerank` in all ten. They will be read
+   again when the arms finish.
