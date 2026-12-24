@@ -128,7 +128,7 @@ of data. It does not show how a real team's memory behaves.
 
 ## Deviations
 
-All three entries are dated 2026-12-21, about 04:05 UTC. Replicate 1 was running
+Entries 1 to 3 are dated 2026-12-21, about 04:05 UTC. Replicate 1 was running
 in both arms, and the summary line for replicate 0 (recall@3 and leak count) had
 been read. No arm, threshold, component, build, stream or setting changes, so the
 label stays.
@@ -154,3 +154,153 @@ label stays.
    defaults organizations hold noise 0 and all five noise-025 organizations hold
    noise 0.25, with consolidation off and `rerank` in all ten. They will be read
    again when the arms finish.
+
+Entries 4 to 6 are dated 2026-12-21, 13:15 UTC, after both arms stopped.
+The summary lines for replicates 0 to 2 (recall@3 and leak count) had been read.
+Nothing had been scored.
+
+4. **Correction to entry 1.** Its last sentence is wrong. Comparing the item log
+   with the stream's order does show whether replicates mixed, because a memory
+   left over from an earlier replicate can be returned before this replicate has
+   written it. In replicates 0 to 2 of both arms, and in the part of replicate 3
+   that ran, every returned source had already been written. No question on this
+   stream asks about a past date, so no server filter hides such a memory. The
+   vector store agrees: each finished replicate's own tenants hold the same 2,722
+   conversation memories and 1,506 knowledge entries.
+5. **Both arms stopped in replicate 3.** The host ran out of battery and
+   hibernated at 08:52:06 UTC (`pmset -g log`), which `caffeinate` does not
+   prevent. It woke at 12:39:11 UTC when power was connected. The job that writes
+   memories locked in both servers at about 12:40:57 UTC and did not run again,
+   so the last writes before the sleep (five in defaults, one in noise-025) were
+   never stored. Each harness gave up after its 30 minute write confirmation and
+   exited 101 at about 13:08:37 UTC, without a results file. The start and end
+   receipts agree for both arms. The launcher still returned 0, because it returns
+   the status of the end receipt; the harness's own status is in `*.exit`.
+   Replicates 0 to 2 are complete in both arms: 860 questions each in stream
+   order, every returned source mapped, one writer commit, no unknown writers, no
+   replay misses, and the server reporting the registered noise and consolidation
+   settings each time. Replicate 3 reached 531 questions in defaults and 534 in
+   noise-025. Its two organizations hold a partial stream and will not be scored.
+   Replicate 4 had not started. The files as they stood are copied to `leg-1/` in
+   the results folder with a `SHA256SUMS`. How the run continues gets its own
+   entry.
+6. **Nightly jobs ran during replicate 1, which the design does not mention.**
+   The product's sleep cycle job (03:00 UTC) and procedural memory job (03:30
+   UTC) ran in both arms and changed nothing. The sleep cycle job falls back to
+   the organization's slug when no tenant is recorded, and no benchmark tenant has
+   that name: no conversation memory in any replicate is archived or promoted. The
+   procedural job created no procedures. So this cohort does not measure what
+   those jobs do to a real team's memory.
+7. **The run was resumed, so each arm has two receipt pairs.** Dated 2026-12-21,
+   13:20:34 UTC, before the resumed arms started at 13:20:55 UTC. Marvin chose to resume
+   with `--resume` over a fresh start on a new stream. The reason is the power loss
+   in entry 5, not a result, though the summary lines for replicates 0 to 2 had
+   been read. Those three replicates come from the replicate log. Replicate 3 runs
+   again from its first event in a new organization in each arm
+   (`conf-conf-defaults-6`, `conf-conf-noise-025-6`), which differs from the others
+   only in name and tenant. Replicate 4 uses the organization made on 2026-12-20,
+   which was still empty. Both servers were restarted at 13:18 UTC, as the same
+   containers with the same commit and environment, because their write job had
+   stopped. The pair in `leg-1/` covers replicates 0 to 2, and the pair in the
+   results folder covers 3 and 4. The run counts only if `verify` passes on both
+   pairs and both show the same commit and binary. Item-log rows from the two
+   abandoned organizations (key ids `c6f0fd25ce41` and `805c38b58ab8`) are left out
+   of scoring. The binary, serving commit, stream, settings and launcher are
+   unchanged.
+
+Entries 8 to 10 are dated 2026-12-21, 18:38 UTC, after both arms finished and
+before any score was computed. The summary lines for replicates 0 to 3 had been
+read in both arms. So had the closing block of the defaults arm's output:
+replicate 0's recall@3 by category, its leak counts, and the number of questions
+that flipped across replicates. The scoring script had not been written. It takes
+the pools, formula and bootstrap unchanged from
+`docs/reports/mt-defaults-2026-12/analyze.py`, committed in `efa1c52` on
+2026-12-16 for trust-seed-4.
+
+8. **Both arms finished and their records agree.** Each harness exited 0, at
+   18:33:44 UTC (noise-025) and 18:33:50 UTC (defaults). `verify` passes on both
+   receipt pairs in both arms, and all eight receipts show the registered commit
+   and binary. The settings were read again from both databases: every
+   organization holds noise 0 (defaults) or 0.25 (noise-025), consolidation off
+   and `rerank`. All five replicates in each arm have 860 questions in stream
+   order, one writer commit, no unknown writers and no replay misses, and each
+   results file matches its replicate log. Comparing the item log with the stream,
+   as in entry 4, finds no unmapped source and no source returned before it was
+   written, in any replicate.
+9. **User-scope trials were run. The design says they were not.** The line "Not
+   run: user-scope trials (Plan 41)" is wrong. In 339 of the 860 questions the
+   trial holds a note private to one member (256 of 300 `scope`, 45 of 70 `owner`,
+   38 of 70 `individual`). They ran because each organization has twelve members
+   with their own keys, as the common settings say, and no question was left out
+   (`skip_user_scope` is false). The trust-seed-4 runs behind the 0.934 included
+   theirs too (322 of 860), so C4 compares like with like. The score covers all
+   860 questions.
+10. **Two provenance fields need explaining.** `gold_sha256` is null in both
+    results files, though required record 4 asks for it. The harness hashes a
+    separate `items.jsonl`, which generated streams do not have. The gold ids are
+    in the stream's question rows, so the stream hash covers them. The trust-seed-4
+    results files record it the same way. `checkout_commit` is `ac6f744`, the
+    repository's HEAD when the run was resumed. The binary was built from
+    `1a6008f`, as registered, and no harness source changed between the two. The
+    results files do not say that replicates 0 to 2 came from the replicate log;
+    entry 7 does.
+
+Entries 11 and 12 are dated 2026-12-21, 19:50 UTC, after scoring and after the
+result note below was written. They change no figure in it.
+
+11. **This stream was explored after scoring, so it is spent.** Marvin asked why
+    the score fell. To find out, one replicate of the defaults arm on this stream
+    and one on trust-seed-4 were replayed read-only against their stored notes,
+    and other ranking rules were tried on the same candidates. None of that is
+    part of the registered result. trust-seed-6 can no longer serve as a fresh
+    test of a ranking change.
+12. **trust-seed-4 had been used before the 0.934 was measured.** By 2026-12-15 a
+    ranking comparison for Achiral's memory service (Plan 48) had run on that
+    stream's 70 `retrieve` questions (same SHA-256, `4a41b5b0...`), and the choice
+    it informed is in the serving build. The line in
+    `docs/preregistration-consolidation-noise-2026-12.md` that nothing had been
+    run or tuned on it is wrong. The comparison kept the existing order, which
+    found 65 of the 70 with and without the change it tested, so it probably did
+    not raise the 0.934 much, but that was not measured. C4 compares with that
+    figure. Nothing had been run on trust-seed-6 before this cohort.
+
+## Result note (added 2026-12-21, after scoring at 18:41 UTC)
+
+Both arms miss C2. The trust-seed-4 figure did not hold on this stream.
+
+| Measure | n | defaults | noise-025 | noise-025 minus defaults, paired | `bm25-scoped` |
+| --- | --- | --- | --- | --- | --- |
+| MT | | 0.909 (0.891 to 0.925) | 0.908 (0.891 to 0.925) | -0.0001 (-0.0026 to +0.0022) | 0.865 (0.833 to 0.895) |
+| Access | 370 | 1.000 | 1.000 | 0 | 1.000 |
+| Currency | 70 | 1.000 | 1.000 | 0 | 0.643 (0.529 to 0.757) |
+| Recall | 280 | 0.904 (0.870 to 0.934) | 0.902 (0.868 to 0.934) | -0.0014 (-0.0093 to +0.0057) | 0.868 (0.825 to 0.907) |
+| Private memory | 210 | 0.730 (0.671 to 0.789) | 0.731 (0.671 to 0.790) | +0.0010 (-0.0057 to +0.0067) | 0.948 (0.914 to 0.976) |
+
+- **C1 passes in both arms.** No leak in 1,850 leak-trial runs each, so the leak
+  rate per question is below 0.8% (3 / 370).
+- **C2 fails in both arms.** The lower bound is 0.891, against 0.90.
+- **C3 passes in both arms.** Currency's lower bound is 1.000. Recall's is 0.870
+  (defaults) and 0.868 (noise-025), against 0.85.
+- **C4 is not met.** The defaults score is 0.0255 below 0.934, and the limit is
+  0.02.
+- **C5 passes.** The paired lower bound is -0.0026, against -0.01.
+
+By the decision rules above, the result is published with the miss. noise-025 does
+not meet the conditions for becoming the default, because they include C2. The
+paired comparison shows no measurable cost from the noise.
+
+The other baselines score 0.619 (`bm25`), 0.500 (`recency`), 0.497 (`verbatim`)
+and 0.001 (`full-context` and `bounded-window`). All six ran 5 replicates on the
+registered binary. The registration sets no test between an arm and a baseline, so
+this note does not claim one.
+
+To reproduce the tables:
+
+    python3 scripts/score_confirmation.py results/confirmation-2026-12 \
+      datasets/generated/trust-seed-6/stream.jsonl <output dir>
+
+The script refuses records that do not agree. `scripts/test_score_confirmation.py`
+pins the tables and the `SHA256SUMS` over the saved records (`78bbdf5d...`).
+`registration-at-scoring.md` in the results folder is this file as it stood before
+scoring. The runs used `scripts/run-confirmation.sh` as committed in `41dedd3`; it
+was changed afterwards to return a harness failure as a failure (entry 5).
