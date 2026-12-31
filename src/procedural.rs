@@ -290,7 +290,7 @@ pub struct Tally {
 
 impl Tally {
     pub fn rate(&self) -> Option<f64> {
-        (self.n > 0).then(|| self.hits as f64 / self.n as f64)
+        (self.n > 0).then_some(self.hits as f64 / self.n as f64)
     }
 }
 
