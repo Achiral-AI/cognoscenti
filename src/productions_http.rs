@@ -15,15 +15,9 @@
 //!   production's first evidence event goes first, then the declarative
 //!   results (`retrieve_items`; `resolve_retrieval` removes duplicates).
 //!
-//! The productions API has no selection route: it lists, creates, edits,
-//! deletes and approves. Selection (`selectProductions` in
-//! `services/procedural/Production.js`) is a function inside the server that
-//! the HTTP surface never calls. So this adapter lists what the asker may see
-//! and applies the same matching and conflict resolution itself, ported
-//! below (`match_strength`, `mulberry32`, `select`). The port has no vector
-//! similarity, because the route does not return one, so the match strength
-//! is the cue overlap alone. Both are recorded as deviations in
-//! `docs/procedural-track.md`.
+//! Registered runs replay cue-only matching by default. Set
+//! COGNOSCENTI_PROCEDURAL_SELECTOR=server for a separate experiment using
+//! Chiro's live selector. Never pool measurements from the two arms.
 //!
 //! Auth is a NextAuth session cookie per user, not an API key. Sessions come
 //! from `COGNOSCENTI_PROCEDURAL_SESSIONS_FILE` (see `Sessions`); nothing from
@@ -237,6 +231,14 @@ pub fn render(p: &ListedProduction) -> String {
 
 /// The two calls the arm makes. A session is one user's cookie value.
 pub trait ProductionsApi {
+    fn server_selection(
+        &mut self,
+        _session: &str,
+        _query: &str,
+        _seed: u32,
+    ) -> Result<Option<Vec<ListedProduction>>> {
+        Ok(None)
+    }
     fn list(&mut self, session: &str) -> Result<Vec<ListedProduction>>;
     fn create(&mut self, session: &str, body: &Value) -> Result<()>;
 }
@@ -249,6 +251,7 @@ const CSRF_TOKEN: &str = "cognoscenti-procedural";
 pub struct CurlProductionsApi {
     base_url: String,
     organization_id: String,
+    use_server: bool,
     cookie_name: &'static str,
 }
 
@@ -264,6 +267,7 @@ impl CurlProductionsApi {
         Self {
             base_url,
             organization_id: organization_id.to_string(),
+            use_server: false,
             cookie_name,
         }
     }
@@ -306,6 +310,31 @@ impl CurlProductionsApi {
 }
 
 impl ProductionsApi for CurlProductionsApi {
+    fn server_selection(
+        &mut self,
+        session: &str,
+        query: &str,
+        seed: u32,
+    ) -> Result<Option<Vec<ListedProduction>>> {
+        if !self.use_server {
+            return Ok(None);
+        }
+        let body = json!({"query":query,"seed":seed,"organizationId":self.organization_id});
+        let response = self.call(
+            "POST",
+            &format!("{}/api/productions/select", self.base_url),
+            session,
+            Some(&body),
+        )?;
+        let selected = parse_list(&response)?;
+        if selected.len() != response["data"].as_array().unwrap().len()
+            || selected.len() > MAX_SELECTED
+            || selected.iter().any(|p| p.status != "active")
+        {
+            bail!("invalid production selection");
+        }
+        Ok(Some(selected))
+    }
     fn list(&mut self, session: &str) -> Result<Vec<ListedProduction>> {
         let url = format!(
             "{}/api/productions?organizationId={}",
@@ -425,7 +454,12 @@ impl ProductionsHttpSystem {
         let file = std::fs::read_to_string(&path)
             .with_context(|| format!("reading COGNOSCENTI_PROCEDURAL_SESSIONS_FILE at {path}"))?;
         let sessions = Sessions::for_replicate(&file, index)?;
-        let api = CurlProductionsApi::new(&base, &sessions.organization_id);
+        let mut api = CurlProductionsApi::new(&base, &sessions.organization_id);
+        api.use_server = match std::env::var("COGNOSCENTI_PROCEDURAL_SELECTOR").as_deref() {
+            Ok("server") => true,
+            Ok("legacy") | Err(std::env::VarError::NotPresent) => false,
+            _ => bail!("selector must be legacy or server"),
+        };
         Self::new(
             Box::new(SkipMemberScope::new(Box::new(
                 AchiralHttpSystem::from_env_at(index)?,
@@ -502,14 +536,28 @@ impl MemorySystem for ProductionsHttpSystem {
             .of(&actor.id)
             .unwrap_or_else(|err| panic!("{err:#}"))
             .to_string();
-        if !self.listed.contains_key(&session) {
-            let rules = self.api.list(&session).unwrap_or_else(|err| {
-                panic!("listing productions for {} failed: {err:#}", actor.id)
-            });
-            self.listed.insert(session.clone(), rules);
-        }
-        let listed = &self.listed[&session];
-        let mut items: Vec<RetrievedItem> =
+        let mut items: Vec<RetrievedItem> = if let Some(selected) = self
+            .api
+            .server_selection(&session, query, self.seed)
+            .unwrap_or_else(|err| panic!("server selection failed: {err:#}"))
+        {
+            selected
+                .into_iter()
+                .enumerate()
+                .map(|(rank, p)| RetrievedItem {
+                    sources: p.first_evidence.iter().cloned().collect(),
+                    score: (MAX_SELECTED - rank) as f64,
+                    text: Some(render(&p)),
+                })
+                .collect()
+        } else {
+            if !self.listed.contains_key(&session) {
+                let rules = self.api.list(&session).unwrap_or_else(|err| {
+                    panic!("listing productions for {} failed: {err:#}", actor.id)
+                });
+                self.listed.insert(session.clone(), rules);
+            }
+            let listed = &self.listed[&session];
             select(listed, query, self.seed, self.noise_scale, MAX_SELECTED)
                 .into_iter()
                 .map(|(p, strength)| RetrievedItem {
@@ -518,7 +566,8 @@ impl MemorySystem for ProductionsHttpSystem {
                     score: strength + p.utility_score,
                     text: Some(render(&p)),
                 })
-                .collect();
+                .collect()
+        };
         items.extend(self.inner.retrieve_items(query, actor, now, top_k));
         items
     }
@@ -1185,5 +1234,23 @@ pub(crate) mod tests {
         let err = CurlProductionsApi::new(&base, "o").list("t").unwrap_err();
         server.join().unwrap();
         assert!(format!("{err:#}").contains("proceduralMemory is off"));
+    }
+
+    #[test]
+    fn server_selector_scopes_seed_and_rejects_invalid_records() {
+        let (base,server)=mock_server(vec![(200,json!({"success":true,"data":[{"id":"one","condition":{"text":"refund"},"action":{"text":"call"},"status":"active"}]}).to_string()),(200,json!({"success":true,"data":[{}]}).to_string())]);
+        let mut api = CurlProductionsApi::new(&base, "team");
+        assert!(api.server_selection("tok", "refund", 7).unwrap().is_none());
+        api.use_server = true;
+        assert_eq!(
+            api.server_selection("tok", "refund", 7).unwrap().unwrap()[0].id,
+            "one"
+        );
+        assert!(api.server_selection("tok", "other", 7).is_err());
+        let requests = server.join().unwrap();
+        assert!(requests[0].starts_with("POST /api/productions/select "));
+        assert!(requests[0].contains("next-auth.session-token=tok"));
+        assert!(requests[0].contains(r#""organizationId":"team""#));
+        assert!(requests[0].contains(r#""seed":7"#));
     }
 }

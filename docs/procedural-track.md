@@ -116,7 +116,22 @@ three with noise scale 0.15 and seed = the replicate index, and returns each sel
 production's evidence event first (text: the rendered condition and action), then the declarative
 results. `resolve_retrieval` removes duplicates, so `top_k 1` is the first of that list.
 
-## Deviations from the pre-registration
+### Replay through the chat selector
+
+Leave `COGNOSCENTI_PROCEDURAL_SELECTOR` unset or use `legacy` to reproduce
+the historical cue-only arm. To measure Chiro's current selection, set
+`COGNOSCENTI_PROCEDURAL_SELECTOR=server` on a separate replay against a
+test deployment that supports `POST /api/productions/select`. Use a fresh
+organization per replicate and a separate results directory. Include
+`server` in the replay label. Do not pool the two modes.
+
+Each question uses the asker's session and replicate seed. The server applies
+the same audience, condition matching and conflict resolution as chat. This
+is lexical matching. The route does not record fires or change utility.
+A missing route or invalid response fails the run. Budget for one additional
+request per question under the test deployment's rate limits.
+
+## Historical deviations from the pre-registration
 
 These are what the registered wording cannot do as written. The pre-registration is not edited;
 record them there as dated deviations before the first report-seed run.
